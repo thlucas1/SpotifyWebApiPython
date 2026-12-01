@@ -13767,6 +13767,19 @@ class SpotifyClient:
                 # trace.
                 _logsi.LogVerbose("Context will be played on Sonos local queue for device: %s" % (scDevice.Title))
 
+                # get the Sonos Controller player instance.
+                sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
+
+                # pause the Sonos player, just in case we are playing something.  
+                # if we don't, then the device may play existing Spotify Connect content for
+                # a few seconds before the queue starts.
+                try:
+                    _logsi.LogVerbose("Pausing play on Sonos device \"%s\" before loading Local Queue" % (scDevice.Title))
+                    sonosPlayer.pause()
+                except:
+                    # ignore exceptions, since this is a convenience call to pause the player.
+                    pass
+
                 # set desired shuffle mode (if specified).
                 if (shuffle is not None):
 
@@ -13807,9 +13820,6 @@ class SpotifyClient:
                 if (shuffle):
                     _logsi.LogVerbose("Shuffle enabled; randomizing list of track uri's to play")
                     random.shuffle(arrUris)
-
-                # get the Sonos Controller player instance.
-                sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
 
                 # clear the Sonos local queue.
                 _logsi.LogVerbose("Issuing command to Sonos device \"%s\": CLEAR_QUEUE" % (scDevice.Name))
@@ -14235,6 +14245,19 @@ class SpotifyClient:
                 # trace.
                 _logsi.LogVerbose("Tracks will be played on Sonos local queue for device: %s" % (scDevice.Title))
 
+                # get the Sonos Controller player instance.
+                sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
+
+                # pause the Sonos player, just in case we are playing something.  
+                # if we don't, then the device may play existing Spotify Connect content for
+                # a few seconds before the queue starts.
+                try:
+                    _logsi.LogVerbose("Pausing play on Sonos device \"%s\" before loading Local Queue" % (scDevice.Title))
+                    sonosPlayer.pause()
+                except:
+                    # ignore exceptions, since this is a convenience call to pause the player.
+                    pass
+
                 # if shuffle enabled, then randomize the track uri's.
                 if (shuffle):
                     _logsi.LogVerbose("Shuffle enabled; randomizing list of track uri's to play")
@@ -14249,9 +14272,6 @@ class SpotifyClient:
                     if delay > 0:
                         _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE_SONOS % delay)
                         time.sleep(delay)
-
-                # get the Sonos Controller player instance.
-                sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
 
                 # clear the Sonos local queue.
                 _logsi.LogVerbose("Issuing command to Sonos device \"%s\": CLEAR_QUEUE" % (scDevice.Name))
