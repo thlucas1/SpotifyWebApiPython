@@ -6,6 +6,14 @@ from .zeroconfgetinfoalias import ZeroconfGetInfoAlias
 from .zeroconfgetinfodrmmediaformat import ZeroconfGetInfoDrmMediaFormat
 from .zeroconfresponse import ZeroconfResponse
 
+# constants - miscellaneous identifiers.
+GET_INFO_ERROR_PFX = "getInfoError: "
+"""
+Prefix of "getInfoError: " assigned to a device name, which denotes Spotify Connect ZeroConf 
+getInfo call failed to retrieve information initially.
+"""
+
+
 @export
 class ZeroconfGetInfo(ZeroconfResponse):
     """
@@ -313,6 +321,27 @@ class ZeroconfGetInfo(ZeroconfResponse):
             result = True
         return result
     
+
+    @property
+    def IsGetInfoError(self) -> bool:
+        """ 
+        Indicator used to denote the Spotify Connect getInfo endpoint failed to retrieve device information,
+        which is denoted by the `DeviceId` value containing a prefix of "getInfoError: ".
+        """
+        result = False
+        if (self._DeviceId is not None):
+            result = self.DeviceId.startswith(GET_INFO_ERROR_PFX)
+        return result
+
+    @IsGetInfoError.setter
+    def IsGetInfoError(self, value:bool):
+        """ 
+        Sets the `DeviceId` property value to the "getInfoError: " prefix, along with the `RemoteNameOrAlias` value.
+        """
+        if isinstance(value, bool):
+            if (value):  # only set if it's true!
+                self.DeviceId = "%s%s" % (GET_INFO_ERROR_PFX, self.RemoteNameOrAlias) 
+
 
     @property
     def LibraryVersion(self) -> str:

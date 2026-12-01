@@ -4,7 +4,7 @@
 # constants are placed in this file if they are used across multiple files.
 # the only exception to this is for the VERSION constant, which is placed here for convenience.
 
-VERSION:str = "1.0.298"
+VERSION:str = "1.0.299"
 """ 
 Current version of the Spotify Client Python3 Library. 
 """
@@ -43,6 +43,9 @@ SPOTIFY_WEBAPI_URL_BASE = "https://api.spotify.com/v1"
 
 SPOTIFY_WEBUI_URL_BASE = "https://open.spotify.com"
 """ Url base name used to access the Spotify Web UI. """
+
+SPOTIFY_CONNECT_CLIENT_VERSION_DEFAULT:str = '2.12.0'
+""" Spotify Connect default version string ('2.12.0'). """
 
 SPOTIFY_DEFAULT_MARKET:str = "US"
 """ 

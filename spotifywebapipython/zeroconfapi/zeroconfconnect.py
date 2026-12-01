@@ -21,6 +21,7 @@ from ..oauthcli.authclient import AuthClient
 from ..const import (
     SPOTIFY_API_AUTHORIZE_URL,
     SPOTIFY_API_TOKEN_URL,
+    SPOTIFY_CONNECT_CLIENT_VERSION_DEFAULT,
     SPOTIFY_DESKTOP_APP_CLIENT_ID,
     SPOTIFYWEBAPIPYTHON_TOKEN_CACHE_FILE,
     TRACE_METHOD_RESULT,
@@ -48,11 +49,6 @@ class ZeroconfConnect:
     
     Inspiration and some of the blob encryption encoding was derived from the [zerospot](https://github.com/maraid/zerospot) 
     GitHub repository.
-    """
-    
-    SPOTIFY_CONNECT_CLIENT_VERSION_DEFAULT:str = '2.7.1'
-    """
-    Spotify Connect default version string ('2.7.1').
     """
     
 
@@ -107,7 +103,7 @@ class ZeroconfConnect:
         if (useSSL is None) or (not isinstance(useSSL,bool)):
             useSSL = False
         if (version is None) or (not isinstance(version,str)):
-            version = ZeroconfConnect.SPOTIFY_CONNECT_CLIENT_VERSION_DEFAULT
+            version = SPOTIFY_CONNECT_CLIENT_VERSION_DEFAULT
             
         # verify token storage filename was specified.
         if tokenStorageFile is None:

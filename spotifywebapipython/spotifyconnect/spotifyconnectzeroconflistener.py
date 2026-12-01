@@ -5,6 +5,8 @@ from zeroconf import Zeroconf, ServiceInfo, ServiceStateChange, IPVersion
 # our package imports.
 from spotifywebapipython.models import ZeroconfProperty, ZeroconfDiscoveryResult
 from spotifywebapipython.sautils import get_source_ip
+from spotifywebapipython.const import SPOTIFY_CONNECT_CLIENT_VERSION_DEFAULT
+
 # note - cannot reference `SpotifyConnectDirectoryTask` due to circular import!
 # from .SpotifyConnectDirectoryTask import SpotifyConnectDirectoryTask
 
@@ -170,6 +172,8 @@ class SpotifyConnectZeroconfListener:
                         result.SpotifyConnectCPath = valueStr
                     elif keyStr.lower() == 'version':
                         result.SpotifyConnectVersion = valueStr
+                if (result.SpotifyConnectVersion is None):
+                    result.SpotifyConnectVersion = SPOTIFY_CONNECT_CLIENT_VERSION_DEFAULT
                 _logsi.LogDictionary(SILevel.Debug, "Spotify Connect Zeroconf service details: \"%s\" (%s) (serviceinfo properties)" % (deviceName, serviceInfo.name), dspProperties) 
 
             # trace.

@@ -6,6 +6,11 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.299 ] - 2026/12/01
+
+  * Updated `ZeroconfConnect` class to use a '2.12.0' version indicator if no version argument was specified on the class constructor.  This is the required minimum version supported by the `Spotify Desktop Launcher` device; note that using `2.7.1` causes getInfo calls to fail for the desktop launcher!
+  * Updated `SpotifyConnectDirectoryTask` to handle Spotify Connect Zeroconf getInfo errors for Sonos devices that return errorss when calling the initial getInfo.  The getInfo call will be retried as needed whenever the device list is refreshed.
+
 ###### [ 1.0.298 ] - 2026/11/30
 
   * Updated `SpotifyClient` `PlayerMediaPlayContext` and `PlayerMediaPlayTracks` methods to fix issues with Sonos devices.  This removes temporary play of the last known Spotify Connect content on the Sonos device, prior to starting the first track in the Sonos Local Queue.

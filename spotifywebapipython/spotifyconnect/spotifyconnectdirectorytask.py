@@ -1891,6 +1891,21 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                         # raise event.
                         self._RaiseDeviceRemoved(scDevice)
 
+            # check for and resolve any device getInfo errors that have previously occured.
+            for idx in reversed(range(len(self._SpotifyConnectDevices.Items))):
+
+                # only process getInfo error devices.
+                scDevice = self._SpotifyConnectDevices.Items[idx]
+                if (scDevice.DeviceInfo.IsGetInfoError):
+
+                    # trace.
+                    _logsi.LogVerbose("Retrying Spotify Connect Zeroconf getInfo call due to previous getInfo error for device: %s - %s" % (scDevice.Title, scDevice.DiscoveryResult.Description), colorValue=SIColors.Orange)
+
+                    # update getInfo information, if device discovery info is available.
+                    result:ZeroconfDiscoveryResult = scDevice.DiscoveryResult
+                    if (result is not None):
+                        self.OnServiceInfoAddedUpdatedSpotifyConnect(result)
+
 
     def UpdateActiveDevice(
         self, 
@@ -2581,6 +2596,10 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                             tokenStorageFile=self.SpotifyClientInstance.TokenStorageFile
                         )
 
+                        # # for testing Sonos getInfo error scenario.
+                        # if (scDevice.Name == "sonosRINCON_38420B909DC801400"):
+                        #     raise Exception("* TEST TODO - Test Sonos getInfoError logic 01")
+
                         # retrieve initial spotify connect device information (by ip address).
                         scDevice.DeviceInfo = zconn.GetInformation()
                         scDevice.Id = scDevice.DeviceInfo.DeviceId
@@ -2613,6 +2632,10 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                                 tokenStorageFile=self.SpotifyClientInstance.TokenStorageFile
                             )
 
+                            # # for testing Sonos getInfo error scenario.
+                            # if (scDevice.Name == "sonosRINCON_38420B909DC801400"):
+                            #     raise Exception("* TEST TODO - Test Sonos getInfoError logic 02")
+
                             # retrieve initial spotify connect device information (by dns alias).
                             scDevice.DeviceInfo = zconn.GetInformation()
                             scDevice.Id = scDevice.DeviceInfo.DeviceId
@@ -2636,11 +2659,11 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                     
                             # if Getinformation call failed, then default device information.
                             scDevice.DeviceInfo = ZeroconfGetInfo()
-                            scDevice.DeviceInfo.DeviceId = "getInfoError"
                             scDevice.DeviceInfo.RemoteName = zeroconfDiscoveryResult.DeviceName
                             scDevice.DeviceInfo.ResponseSource = "spotifywebapiPython"
                             scDevice.DeviceInfo.Status = 9999
                             scDevice.DeviceInfo.StatusString = str(ex)
+                            scDevice.DeviceInfo.IsGetInfoError = True  # sets the scDevice.DeviceInfo.DeviceId value.
                             scDevice.Id = scDevice.DeviceInfo.DeviceId
 
                     # did this device change from a dynamic device (e.g. non-zeroconf) to a zeroconf device?
@@ -2727,7 +2750,9 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                     # the DiscoveryResult since it could possibly point to a different host address
                     # (or port number) for the zeroconf endpoints (e.g. getInfo, addUser, etc).  we will
                     # also call "getInfo" to update any Spotify Connect changes (e.g. RemoteName, Id, etc).
-                    if (not scDevice.DiscoveryResult.Equals(zeroconfDiscoveryResult)):
+                    # also, did the Spotify Connect Zeroconf getInfo call fail to retrieve device information?
+                    # if so, then we will call "getInfo" to update Spotify Connect Zeroconf device information.
+                    if (not scDevice.DiscoveryResult.Equals(zeroconfDiscoveryResult)) or (scDevice.DeviceInfo.IsGetInfoError):
 
                         # trace.
                         _logsi.LogVerbose("Spotify Connect zeroconf DiscoveryResult change detected for device: %s" % (scDevice.Title))
@@ -2740,6 +2765,7 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                         oldHostIpPort:int = scDevice.DiscoveryResult.HostIpPort
                         newRemoteName:str = None
                         newDeviceId:str = None
+                        newIsGetInfoError:bool = False
 
                         try:
 
@@ -2779,8 +2805,9 @@ class SpotifyConnectDirectoryTask(threading.Thread):
 
                             # at this point we don't know for sure what the device name is since getInfo failed.
                             # set device name and id values from serviceinfo discovery values.
-                            newRemoteName:str = zeroconfDiscoveryResult.DeviceName
-                            newDeviceId:str = self.GetSpotifyDeviceIDFromName(newRemoteName)
+                            newRemoteName = zeroconfDiscoveryResult.DeviceName
+                            newDeviceId = self.GetSpotifyDeviceIDFromName(newRemoteName)
+                            newIsGetInfoError = True
 
                         # update zeroconf discovery result properties in the base device object.
                         scDevice.DiscoveryResult = zeroconfDiscoveryResult
@@ -2796,6 +2823,13 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                             _logsi.LogVerbose("Spotify Connect Zeroconf device Id changed from \"%s\" to \"%s\"" % (oldDeviceId, newDeviceId))
                             scDevice.Id = newDeviceId
                             scDevice.DeviceInfo.DeviceId = newDeviceId
+
+                        # did getInfo call fail?
+                        # if so, then store the IsGetInfoError indicator, which will change the
+                        # DeviceId to indicate a getInfo error occured.
+                        if (newIsGetInfoError):
+                            _logsi.LogVerbose("Spotify Connect Zeroconf device getInfo call failed again; resetting DeviceId value so getInfo will be retried again on next device refresh")
+                            scDevice.DeviceInfo.IsGetInfoError = newIsGetInfoError
 
                         # did the device zeroconf server listener port change?
                         if (oldHostIpPort != zeroconfDiscoveryResult.HostIpPort):
@@ -2813,6 +2847,38 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                         # sort devices collection by device name.
                         if (len(self._SpotifyConnectDevices.Items) > 0):
                             self._SpotifyConnectDevices.Items.sort(key=lambda x: (x.Name or "").lower(), reverse=False)
+
+                        try:
+
+                            # is this a Sonos device?
+                            if (scDevice.IsSonos):
+
+                                # create a Sonos Controller instance for the device, retrieve the Sonos speaker information, 
+                                # and add it to the Sonos players collection.  use device ip address as the key, as the
+                                # Spotify Web API reports "id=null" for restricted devices in playerstate!
+                                _logsi.LogVerbose("Sonos device detected; creating Sonos Controller instance for device: %s (ip=%s)" % (scDevice.Title, zeroconfDiscoveryResult.HostIpAddress))
+                                sonosPlayer:SoCo = SoCo(zeroconfDiscoveryResult.HostIpAddress)
+                                self._SonosPlayers[zeroconfDiscoveryResult.HostIpAddress] = sonosPlayer
+
+                                try:
+                                    sonosPlayer.get_speaker_info()
+                                except Exception as ex:
+                                    _logsi.LogException("Could not get speaker info for Sonos Controller instance: %s" % (str(ex)), ex, logToSystemLogger=False)
+
+                                # trace.
+                                if (_logsi.IsOn(SILevel.Verbose)):
+                                    _logsi.LogObject(SILevel.Verbose, "Sonos Controller instance for device: %s" % (scDevice.Title), sonosPlayer)
+                                    _logsi.LogDictionary(SILevel.Verbose, "Sonos Controller instance for device: %s (speaker_info)" % (scDevice.Title), sonosPlayer.speaker_info)
+                                    _logsi.LogObject(SILevel.Verbose, "Sonos Controller instance for device: %s (group)" % (scDevice.Title), sonosPlayer.group)
+                                    _logsi.LogObject(SILevel.Verbose, "Sonos Controller instance for device: %s (zone_group_state)" % (scDevice.Title), sonosPlayer.zone_group_state)
+                                    _logsi.LogEnumerable(SILevel.Verbose, "Sonos Controller instance for device: %s (all_zones)" % (scDevice.Title), sonosPlayer.all_zones)
+
+                        except:
+
+                            # trace.
+                            _logsi.LogException("%s - Could not create Sonos Control API reference: %s" % (self.name, str(ex)), ex, logToSystemLogger=False)
+            
+                            # ignore exceptions, as there is nothing we can do at this point.
 
                         # raise event.
                         self._RaiseDeviceUpdated(scDevice)
