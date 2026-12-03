@@ -32,6 +32,7 @@ from .saappmessages import SAAppMessages
 from .spotifyapierror import SpotifyApiError
 from .spotifyapimessage import SpotifyApiMessage
 from .spotifyauthtoken import SpotifyAuthToken
+from .spotifyconnectstateplayer import SpotifyConnectStatePlayer
 from .spotifymediatypes import SpotifyMediaTypes
 from .spotifytypeprefixes import SpotifyTypePrefixes
 from .spotifywebapiauthenticationerror import SpotifyWebApiAuthenticationError
@@ -237,6 +238,7 @@ class SpotifyClient:
         self._SpotifyConnectDiscoveryTimeout:float = float(spotifyConnectDiscoveryTimeout)
         self._SpotifyConnectDirectory:SpotifyConnectDirectoryTask = None
         self._SpotifyConnectDirectoryEnabled:bool = spotifyConnectDirectoryEnabled
+        self._SpotifyConnectStatePlayer:SpotifyConnectStatePlayer = None
         self._SpotifyWebPlayerCookieSpdc:str = spotifyWebPlayerCookieSpdc
         self._SpotifyWebPlayerCookieSpkey:str = spotifyWebPlayerCookieSpkey
         self._SpotifyWebPlayerToken:SpotifyWebPlayerToken = None
@@ -1097,6 +1099,114 @@ class SpotifyClient:
         
             # trace.
             _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
+
+
+    def _PlayerMediaPlaySonosConnectState(
+        self,
+        scDevice:SpotifyConnectDevice,
+        contextUri:str=None,
+        uris:list[str]=None,
+        offsetUri:str=None,
+        offsetPosition:int=None,
+        positionMS:int=None,
+        shuffle:bool=None,
+        delay:float=0.50,
+        ) -> bool:
+        """
+        Attempts to start playback on a Sonos device via the Spotify Connect state api, so that 
+        playback is a real Spotify Connect session instead of the Sonos local queue.
+
+        Args:
+            scDevice (SpotifyConnectDevice):
+                A resolved (and activated) Sonos SpotifyConnectDevice object.
+            contextUri (str):
+                Spotify URI of the context to play; specify this OR the `uris` argument.
+            uris (list[str]):
+                List of Spotify track / episode URIs to play; specify this OR the `contextUri` argument.
+            offsetUri (str):
+                Context item URI to start playing at (context only).
+            offsetPosition (int):
+                Zero-based context item index to start playing at (context only).
+            positionMS (int):
+                The position in milliseconds to seek to.
+            shuffle (bool):
+                True / False to set the shuffle mode; None to leave as-is.
+            delay (float):
+                Time delay (in seconds) to wait AFTER issuing the command to the player.
+
+        Returns:
+            True if playback was started via the Spotify Connect state api; otherwise, False
+            if the api could not be used (e.g. no Spotify Desktop Application Client token,
+            unsupported uri format) or the request failed.  
+
+        No exceptions are raised by this method; if False is returned, the caller should 
+        fall back to playing via the Sonos local queue.
+
+        Requires a Spotify Desktop Application Client OAuth2 token in the Token Cache File for 
+        the `SpotifyConnectLoginId`; this is the same token that is used to activate the Sonos
+        device via Spotify Connect Zeroconf.
+        """
+        try:
+
+            # create the connect state player helper if needed.
+            if (self._SpotifyConnectStatePlayer is None):
+                self._SpotifyConnectStatePlayer = SpotifyConnectStatePlayer(
+                    manager=self._Manager,
+                    loginId=self._SpotifyConnectLoginId,
+                    tokenStorageDir=self.TokenStorageDir,
+                    tokenStorageFile=self.TokenStorageFile,
+                )
+
+            # if no Spotify Desktop Application Client token, then don't bother.
+            if (not self._SpotifyConnectStatePlayer.HasDesktopAppToken):
+                _logsi.LogVerbose("Spotify Desktop Application Client oauth2 token was not found for Spotify LoginId: '%s'; Spotify Connect state api will not be used" % (self._SpotifyConnectLoginId))
+                return False
+
+            if (contextUri is not None):
+
+                # only a single Spotify URI context is supported (e.g. not a comma-delimited list of contexts).
+                if (not self.IsSpotifyUri(contextUri)):
+                    _logsi.LogVerbose("Context uri \"%s\" is not a single Spotify URI; Spotify Connect state api will not be used" % (contextUri))
+                    return False
+
+                # offset cannot be specified for artist context type.
+                if (self.GetTypeFromUri(contextUri) == SpotifyMediaTypes.ARTIST.value):
+                    offsetUri = None
+                    offsetPosition = None
+
+                _logsi.LogVerbose("Issuing Spotify Connect state play context command to Sonos device \"%s\" (uri=%s)" % (scDevice.Title, contextUri))
+                self._SpotifyConnectStatePlayer.PlayContext(scDevice.Id, contextUri, offsetUri, offsetPosition, positionMS, shuffle)
+
+            else:
+
+                # all uris must be Spotify URIs (e.g. `spotify:track:id`).
+                for uri in (uris or []):
+                    if (not self.IsSpotifyUri(uri)):
+                        _logsi.LogVerbose("Uri \"%s\" is not a Spotify URI; Spotify Connect state api will not be used" % (uri))
+                        return False
+                if (not uris):
+                    return False
+
+                # if shuffle enabled, then randomize the track uri's.
+                if (shuffle):
+                    uris = list(uris)
+                    random.shuffle(uris)
+
+                _logsi.LogVerbose("Issuing Spotify Connect state play tracks command to Sonos device \"%s\" (%s uris)" % (scDevice.Title, len(uris)))
+                self._SpotifyConnectStatePlayer.PlayTracks(scDevice.Id, uris, None, positionMS, shuffle)
+
+            # give spotify time to process the change.
+            if delay > 0:
+                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
+                time.sleep(delay)
+
+            return True
+
+        except Exception as ex:
+
+            # trace.
+            _logsi.LogWarning("Spotify Connect state api play failed for Sonos device \"%s\"; falling back to Sonos local queue: %s" % (scDevice.Title, str(ex)))
+            return False
 
 
     def _ResolveDeviceObject(
@@ -13762,7 +13872,16 @@ class SpotifyClient:
             # Sonos device local queue for playback; otherwise, we will just call the Spotify Web API
             # endpoint below with the elevated authorization access token to start playback under the
             # control of Spotify Connect. 
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            # if a Spotify Desktop Application Client token is available, then we will first try to
+            # start playback via the Spotify Connect state api (a real Spotify Connect session); if that
+            # fails, then we fall back to the Sonos device local queue.
+            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None) \
+                and (self._PlayerMediaPlaySonosConnectState(scDevice, contextUri=contextUri, offsetUri=offsetUri, offsetPosition=offsetPosition, positionMS=positionMS, shuffle=shuffle, delay=delay)):
+
+                # trace.
+                _logsi.LogVerbose("Context was played via Spotify Connect state api for Sonos device: %s" % (scDevice.Title))
+
+            elif (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
 
                 # trace.
                 _logsi.LogVerbose("Context will be played on Sonos local queue for device: %s" % (scDevice.Title))
@@ -14240,7 +14359,16 @@ class SpotifyClient:
             # Sonos device local queue for playback; otherwise, we will just call the Spotify Web API
             # endpoint below with the elevated authorization access token to start playback under the
             # control of Spotify Connect. 
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            # if a Spotify Desktop Application Client token is available, then we will first try to
+            # start playback via the Spotify Connect state api (a real Spotify Connect session); if that
+            # fails, then we fall back to the Sonos device local queue.
+            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None) \
+                and (self._PlayerMediaPlaySonosConnectState(scDevice, uris=arrUris, positionMS=positionMS, shuffle=shuffle, delay=delay)):
+
+                # trace.
+                _logsi.LogVerbose("Tracks were played via Spotify Connect state api for Sonos device: %s" % (scDevice.Title))
+
+            elif (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
 
                 # trace.
                 _logsi.LogVerbose("Tracks will be played on Sonos local queue for device: %s" % (scDevice.Title))
