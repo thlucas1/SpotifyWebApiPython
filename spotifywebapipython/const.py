@@ -4,7 +4,7 @@
 # constants are placed in this file if they are used across multiple files.
 # the only exception to this is for the VERSION constant, which is placed here for convenience.
 
-VERSION:str = "1.0.299"
+VERSION:str = "1.0.300"
 """ 
 Current version of the Spotify Client Python3 Library. 
 """
@@ -74,6 +74,17 @@ SPOTIFYWEBAPIPYTHON_CONFIG_FILE:str = 'SpotifyWebApiPython_config.json'
 """
 Filename and extension of the configuration data file (`SpotifyWebApiPython_config.json`).
 """
+
+SONOS_MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE:str = "SPOTIFY_LOCAL_QUEUE"
+"""
+Sonos Music Source identifier: SPOTIFY_LOCAL_QUEUE
+"""
+
+SONOS_MUSIC_SOURCE_SPOTIFY_CONNECT:str = "SPOTIFY_CONNECT"
+"""
+Sonos Music Source identifier: SPOTIFY_CONNECT
+"""
+
 
 TRACE_METHOD_RESULT = "%s result"
 """ 

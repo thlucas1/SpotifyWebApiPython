@@ -41,6 +41,10 @@ from spotifywebapipython.saappmessages import SAAppMessages
 from spotifywebapipython.sautils import Event, validateDelay
 from spotifywebapipython.spotifymediatypes import SpotifyMediaTypes
 from spotifywebapipython.zeroconfapi import ZeroconfGetInfo, ZeroconfConnect, ZeroconfResponse
+from spotifywebapipython.const import (
+    SONOS_MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE,
+    SONOS_MUSIC_SOURCE_SPOTIFY_CONNECT  
+    )
 
 # get smartinspect logger reference; create a new session for this module name.
 from smartinspectpython.siauto import SIAuto, SILevel, SISession, SIMethodParmListContext, SIColors
@@ -1940,6 +1944,7 @@ class SpotifyConnectDirectoryTask(threading.Thread):
         with self._SpotifyConnectDevices_RLock:
 
             result:SpotifyConnectDevice = None
+            isSonosDeviceResolved = False
 
             # if playerState object not supplied, then go get it.
             if (playerState is None):
@@ -1977,6 +1982,21 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                             scDevice.IsActiveDevice = True
                             scDevice.IsRestricted = playerState.Device.IsRestricted
                             result = copy.deepcopy(scDevice)
+
+                        # no - check for Sonos SPOTIFY music source.
+                        elif (device.Id is None) and (scDevice.IsSonos) and (isSonosDeviceResolved == False):
+
+                            # indicate that we found an active Sonos device so we don't query any others.
+                            isSonosDeviceResolved = True
+
+                            # get current playback state of the Sonos device.
+                            playerStateSonos:PlayerPlayState = self._SpotifyClientInstance.GetPlayerPlaybackStateSonos(scDevice)
+
+                            # is the device still playing spotify content?
+                            if (playerStateSonos.DeviceMusicSource in [SONOS_MUSIC_SOURCE_SPOTIFY_CONNECT, SONOS_MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE]):
+                                _logsi.LogVerbose("Spotify Connect active device detected (By Sonos Name): %s" % (scDevice.Title))
+                                scDevice.IsActiveDevice = True
+                                result = copy.deepcopy(scDevice)
 
             # returns null if the `playerState` argument was not specified; 
             # otherwise, the currently active Spotify Player device instance as determined by

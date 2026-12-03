@@ -6,6 +6,10 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.300 ] - 2026/12/02
+
+  * Updated code to detect Sonos `SPOTIFY_LOCAL_QUEUE` music source, and set the active device accordingly if the Spotify Web API GetPlayState reports no active device.  This allows control of the Sonos device that is playing Spotify content via it's Local Queue.
+
 ###### [ 1.0.299 ] - 2026/12/01
 
   * Updated `ZeroconfConnect` class to use a '2.12.0' version indicator if no version argument was specified on the class constructor.  This is the required minimum version supported by the `Spotify Desktop Launcher` device; note that using `2.7.1` causes getInfo calls to fail for the desktop launcher!

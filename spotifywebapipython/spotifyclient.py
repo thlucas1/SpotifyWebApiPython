@@ -47,6 +47,8 @@ from .sautils import (
     validateDelay
 )
 from .const import (
+    SONOS_MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE,
+    SONOS_MUSIC_SOURCE_SPOTIFY_CONNECT,
     SPOTIFY_API_AUTHORIZE_URL,
     SPOTIFY_API_TOKEN_URL,
     SPOTIFY_DESKTOP_APP_CLIENT_DISPLAY_NAME,
@@ -73,9 +75,6 @@ CACHE_SOURCE_CURRENT:str = "current"
 CACHE_KEY_GETSPOTIFYCONNECTDEVICES:str = "GetSpotifyConnectDevices"
 
 CONFIG_DATA_KEY_PLAYERLASTPLAYEDINFO:str = "PlayerLastPlayedInfo"
-
-MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE:str = "SPOTIFY_LOCAL_QUEUE"
-MUSIC_SOURCE_SPOTIFY_CONNECT:str = "SPOTIFY_CONNECT"
 
 DELAY_DISCONNECT:float = 0.350
 """
@@ -7190,7 +7189,7 @@ class SpotifyClient:
                     playerStateSonos:PlayerPlayState = self.GetPlayerPlaybackStateSonos(scDevice)
 
                     # is the device still playing spotify content?
-                    if (playerStateSonos.DeviceMusicSource in [MUSIC_SOURCE_SPOTIFY_CONNECT, MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE]):
+                    if (playerStateSonos.DeviceMusicSource in [SONOS_MUSIC_SOURCE_SPOTIFY_CONNECT, SONOS_MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE]):
 
                         # yes - return the device playstate.
                         _logsi.LogVerbose("Sonos device %s playstate will be returned (music source=\"%s\")" % (scDevice.Title, playerStateSonos.DeviceMusicSource))
@@ -9184,9 +9183,9 @@ class SpotifyClient:
             # if not SPOTIFY_CONNECT, then check the currently playing track info to see if it's
             # a Spotify uri; if so, then it's (probably) playing Spotify from the local queue, so 
             # we will set the music source to the "SPOTIFY_LOCAL_QUEUE" custom value.
-            if (playerState.DeviceMusicSource != MUSIC_SOURCE_SPOTIFY_CONNECT):
+            if (playerState.DeviceMusicSource != SONOS_MUSIC_SOURCE_SPOTIFY_CONNECT):
                 if (sonosTrackInfo.get('uri','').startswith("x-sonos-spotify:")):
-                    playerState.DeviceMusicSource = MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE
+                    playerState.DeviceMusicSource = SONOS_MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE
 
             # update Spotify Web API player state with Sonos player state.
             playerState._Device._Id = scDevice.Id
@@ -9322,7 +9321,7 @@ class SpotifyClient:
                 playerState._IsPlaying = True
             elif currentTransportState in ['PAUSED_PLAYBACK','STOPPED']:
                 playerState.Actions._Pausing = True
-                    
+
             # only update the following PlayState attributes from SoCo if they are NOT set.
             # these values are used to set the Sonos PlayMode value, which is the actual value that determines
             # what the Repeat and Shuffle settings are (ya, it's weird!).  What is odd is that the Spotify
@@ -11209,6 +11208,26 @@ class SpotifyClient:
             info:ZeroconfGetInfo = scDevice.DeviceInfo
             scDevice.WasReConnected = False
 
+            # is the device to activate a Sonos? if not, then verify device about to be deactivated.
+            if (scDevice.IsSonos == False):
+                
+                # get the currently active player device.
+                scActiveDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetActiveDevice(refresh=False)
+                if (scActiveDevice) and (scActiveDevice.IsSonos):
+
+                    # if the active device is a Sonos device, and it's playing something on the 
+                    # SPOTIFY_LOCAL_QUEUE, then we need to pause it's playback as BOTH it and the 
+                    # new device could play Spotify content at the same time.
+                    playerPlayStateSonos:PlayerPlayState = self.GetPlayerPlaybackStateSonos(scActiveDevice)
+                    if (playerPlayStateSonos) and (playerPlayStateSonos.DeviceMusicSource == SONOS_MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE):
+                        try:
+                            _logsi.LogVerbose("Spotify Local Queue is active on Sonos device %s; pausing playback on the device" % (scActiveDevice.Title))
+                            sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scActiveDevice)
+                            sonosPlayer.pause()
+                        except:
+                            # ignore exceptions, since this is a convenience call to pause the player.
+                            pass
+
             # is the device already active? if so, then we are done.
             if (scDevice.IsActiveDevice):
                 _logsi.LogVerbose("Spotify Connect device %s is already active; no need to re-activate" % (scDevice.Title))
@@ -11364,7 +11383,7 @@ class SpotifyClient:
                 # was the Sonos device music source set to SPOTIFY_CONNECT?
                 # if not, then issue a Disconnect to (hopefully) reset the music source. this should allow
                 # the subsequent Connect to re-establish a SPOTIFY_CONNECT music source on the Sonos device.
-                if sonosMusicSource != MUSIC_SOURCE_SPOTIFY_CONNECT:
+                if sonosMusicSource != SONOS_MUSIC_SOURCE_SPOTIFY_CONNECT:
                     _logsi.LogVerbose("Issuing Disconnect to Sonos Spotify Connect device %s" % (scDevice.Title))
                     zcfResult = zconn.Disconnect(ignoreStatusResult=True)
 
@@ -11388,7 +11407,7 @@ class SpotifyClient:
 
                 # was the Sonos device music source set to Spotify Connect?
                 # if not, then it's a lost cause at this point since it's probably in an UNKNOWN state.
-                if sonosMusicSource != MUSIC_SOURCE_SPOTIFY_CONNECT:
+                if sonosMusicSource != SONOS_MUSIC_SOURCE_SPOTIFY_CONNECT:
                     _logsi.LogVerbose("Sonos device %s music source after Connect is not SPOTIFY_CONNECT; it will probably fail to play" % (scDevice.Title))
                 elif (self.HasSpotifyWebPlayerCredentials):
                     # if using Spotify Web Player credentials, then we don't have to wait for device.
