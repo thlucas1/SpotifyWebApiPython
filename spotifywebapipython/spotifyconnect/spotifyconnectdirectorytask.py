@@ -4,6 +4,7 @@ import copy
 from collections import Counter
 from datetime import datetime
 import hashlib
+import ipaddress
 from pychromecast import APP_MEDIA_RECEIVER, CastBrowser, CastInfo, Chromecast, get_chromecast_from_cast_info, get_chromecast_from_host
 from pychromecast.dial import MultizoneInfo, MultizoneStatus, get_multizone_status
 from pychromecast.controllers.multizone import MultiZoneManagerListener, MultizoneController, MultizoneManager
@@ -514,16 +515,36 @@ class SpotifyConnectDirectoryTask(threading.Thread):
             # ignore exception, as nothing can be done about it.
 
 
+    @staticmethod
+    def _NormalizeCastHostAddress(host: str) -> str:
+        """
+        Normalizes a Chromecast host address, unwrapping IPv4-mapped IPv6 addresses
+        (e.g. "::ffff:c0a8:5658") into standard IPv4 notation ("192.168.86.88").
+        """
+        if not host:
+            return host
+        try:
+            addr = ipaddress.ip_address(host)
+            if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
+                return str(addr.ipv4_mapped)
+        except ValueError:
+            pass
+        return host
+
+
     def _VerifyMultizoneGroupLeader(
         self, 
         scDevice: SpotifyConnectDevice,
-        ) -> None:
+        ) -> bool:
         """
         Verifies the current leader for a cast group is connected and available.
 
         Args:
             scDevice (SpotifyConnectDevice):
                 SpotifyConnectDevice object that contains discovery result details.
+
+        Returns:
+            True if a reachable group leader was verified; otherwise, False.
 
         This method should be called from a method that syncronizes access via lock
         (using `self._SpotifyConnectDevices_RLock`), as it could possibly modify the 
@@ -587,19 +608,31 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                 # say 'self' although it no longer leads, so take the majority.
                 for g in status.groups:
                     if g.uuid == group_uuid and g.host:
-                        votes[g.host] += 1
+                        g_host = self._NormalizeCastHostAddress(g.host)
+                        votes[g_host] += 1
                         if g.port:
-                            port_for[g.host] = g.port
+                            port_for[g_host] = g.port
 
                 # add to the vote count for this host address for dynamic groups as well.
                 for g in status.dynamic_groups:
                     if g.uuid == group_uuid and g.host:
-                        votes[g.host] += 1
+                        g_host = self._NormalizeCastHostAddress(g.host)
+                        votes[g_host] += 1
                         if g.port:
-                            port_for[g.host] = g.port
+                            port_for[g_host] = g.port
 
             # trace.
             _logsi.LogCollection(SILevel.Verbose, "Chromecast Multizone group leader vote summary for Cast Group: %s [UUID=%s]" % (scDevice.Title, group_uuid), votes.most_common(), colorValue=SIColors.Coral)
+
+            # build candidate leader list ordered by votes, with the live CastBrowser
+            # record appended as a fallback in case member_hosts was empty or stale.
+            candidates: list[tuple[str, int]] = [(host, port_for.get(host)) for host, _ in votes.most_common()]
+            if (self._CastBrowser is not None):
+                browserCastInfo:CastInfo = self._CastBrowser.devices.get(group_uuid)
+                if (browserCastInfo is not None) and (browserCastInfo.host):
+                    browserHost = self._NormalizeCastHostAddress(browserCastInfo.host)
+                    if not any(c_host == browserHost for c_host, _ in candidates):
+                        candidates.append((browserHost, browserCastInfo.port))
 
             # we will now verify connectivity to all devices that were resolved
             # as group leaders from the various group members.  in most cases, this
@@ -610,13 +643,12 @@ class SpotifyConnectDirectoryTask(threading.Thread):
             # as a fallback in case we could not connect to the most-used address.
 
             # process all reported leaders, using most reported host address first.
-            for host, _ in votes.most_common():
+            for host, port in candidates:
 
                 # trace.
                 _logsi.LogVerbose("Verifying connectivity to Chromecast Multizone group leader: %s" % (host), colorValue=SIColors.Coral)
 
                 # ensure we resolved a port for this host.
-                port = port_for.get(host)
                 if port is None:
 
                     # if a port was not resolved for this host, then it points at a host we have not 
@@ -634,10 +666,10 @@ class SpotifyConnectDirectoryTask(threading.Thread):
 
                     if status:
                         for g in status.groups:
-                            if g.uuid == group_uuid and g.host == host and g.port:
+                            if g.uuid == group_uuid and self._NormalizeCastHostAddress(g.host) == host and g.port:
                                 port = g.port
                         for g in status.dynamic_groups:
-                            if g.uuid == group_uuid and g.host == host and g.port:
+                            if g.uuid == group_uuid and self._NormalizeCastHostAddress(g.host) == host and g.port:
                                 port = g.port
 
                 # verify connectivity if we have a port for this host.
@@ -653,26 +685,30 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                         with socket.create_connection((host, port), timeout=timeout):
 
                             # if it's a good socket connection, then we will treat this host as the
-                            # group leader; update the devices collection if the addresses are different.
-                            if (host != scDevice.DiscoveryResult.HostIpAddress):
+                            # group leader; update the devices collection if the address or port changed.
+                            if (host != scDevice.DiscoveryResult.HostIpAddress) or (port != scDevice.DiscoveryResult.HostIpPort):
 
-                                # note that we only care about IPV4 addresses, as `get_multizone_status`
-                                # can return both IPV4 and IPV6 addresses.
-                                if (host.count(":")) > 1: # IPV6 address?
+                                # note that we only care about IPV4 addresses (IPv4-mapped IPv6
+                                # addresses were already unwrapped above).
+                                if (host.count(":")) > 1: # pure IPV6 address?
                                     _logsi.LogVerbose("Ignoring Chromecast Multizone group leader candidate address: %s (IPV6 address)" % (host), colorValue=SIColors.Coral)
                                 else:
-                                    _logsi.LogObject(SILevel.Verbose, "Cast Group leader IP was changed from [%s] to [%s] for Cast Group \"%s\"" % (scDevice.DiscoveryResult.HostIpAddress, host, scDevice.Name), scDevice.DiscoveryResult, excludeNonPublic=True, colorValue=SIColors.ForestGreen)
-                                    scDevice.DiscoveryResult.HostIpAddress = host
+                                    _logsi.LogObject(SILevel.Verbose, "Cast Group leader endpoint was changed from [%s:%s] to [%s:%s] for Cast Group \"%s\"" % (scDevice.DiscoveryResult.HostIpAddress, scDevice.DiscoveryResult.HostIpPort, host, port, scDevice.Name), scDevice.DiscoveryResult, excludeNonPublic=True, colorValue=SIColors.ForestGreen)
+                                    if (len(scDevice.DiscoveryResult.HostIpAddresses) == 0):
+                                        scDevice.DiscoveryResult.HostIpAddresses = [host]
+                                    else:
+                                        scDevice.DiscoveryResult.HostIpAddress = host
+                                    scDevice.DiscoveryResult.HostIpPort = port
                                     scDevice.DiscoveryResult.Id = "\"%s\" (%s:%s)" % (scDevice.DiscoveryResult.DeviceName, scDevice.DiscoveryResult.HostIpAddress, scDevice.DiscoveryResult.HostIpPort)
 
                             # connection was good; we are done here.
                             _logsi.LogVerbose("Chromecast Multizone group leader host was verified for Cast Group: \"%s\" [%s:%s]" % (scDevice.Name, host, port), colorValue=SIColors.Coral)
-                            return
+                            return True
 
                     except Exception as ex:
 
                         # trace.
-                        _logsi.LogException("Chromecast Group member [ip=%s, port=%s] could not be reached; moving on to next host" % (host, port, str(ex)), ex, logToSystemLogger=False)
+                        _logsi.LogException("Chromecast Group member [ip=%s, port=%s] could not be reached (%s); moving on to next host" % (host, port, str(ex)), ex, logToSystemLogger=False)
                         # ignore exception and check the next available host
 
                 else:
@@ -682,12 +718,14 @@ class SpotifyConnectDirectoryTask(threading.Thread):
 
             # trace.
             _logsi.LogVerbose("Could not verify Chromecast Multizone group leader for Cast Group: %s [UUID=%s] - existing host [ip=%s] will be used" % (scDevice.Title, group_uuid, scDevice.DiscoveryResult.HostIpTitle), colorValue=SIColors.Coral)
+            return False
 
         except Exception as ex:
             
             # trace.
             _logsi.LogException("Chromecast Multizone group leader verification exception: %s" % (str(ex)), ex, logToSystemLogger=False)
             # ignore exception, as nothing can be done about it.
+            return False
 
 
     def ActivateCastAppSpotify(
@@ -930,8 +968,8 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                         # ignore exception, as nothing can be done about it.
 
                     # get current multizone status for all groups.
-                    castMultiZoneStatus:MultizoneStatus = get_multizone_status(castInfo.host, castInfo.services, self.ZeroconfInstance, 5)
-                    _logsi.LogObject(SILevel.Verbose, "%s - Chromecast group multizone status for device: %s [ip=%s:%s]" % (self.name, scDevice.Title, castInfo.host, castInfo.port), castMultiZoneStatus, colorValue=SIColors.Coral)
+                    castMultiZoneStatus:MultizoneStatus = get_multizone_status(groupHost, castInfo.services, self.ZeroconfInstance, 5)
+                    _logsi.LogObject(SILevel.Verbose, "%s - Chromecast group multizone status for device: %s [ip=%s:%s]" % (self.name, scDevice.Title, groupHost, groupPort), castMultiZoneStatus, colorValue=SIColors.Coral)
 
                     # ensure group device is still on the network;
                     # if group device dropped off the network, then we can't query it!
@@ -944,12 +982,16 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                             # is this our group?
                             if (str(zoneInfo.uuid) == scDevice.DiscoveryResult.Key):
 
-                                # yes - get host info to use for the device.
-                                # we will use the device discovery result HostIpAddress instead of the zoneInfo.host
-                                # value here, as the zoneInfo MAY contain an IPV6 formatted address, which was causing 
-                                # issues if the device was originally activated using an IPV4 address!
-                                groupHost = scDevice.DiscoveryResult.HostIpAddress
-                                groupPort = scDevice.DiscoveryResult.HostIpPort
+                                # normalize any IPv4-mapped IPv6 address (e.g. "::ffff:c0a8:5658")
+                                # before falling back to the discovery result IP.
+                                zoneHost = self._NormalizeCastHostAddress(zoneInfo.host)
+                                if zoneHost and (zoneHost.count(":") == 0):
+                                    groupHost = zoneHost
+                                    if zoneInfo.port:
+                                        groupPort = zoneInfo.port
+                                else:
+                                    groupHost = scDevice.DiscoveryResult.HostIpAddress
+                                    groupPort = scDevice.DiscoveryResult.HostIpPort
                                 break
 
                 # connect to the device and build a Chromecast instance from group coordinator host info.
@@ -2231,29 +2273,39 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                             deviceNameChanged = True
 
                         # is this a Google Cast Group update?
+                        verifyGroupLeader:bool = False
                         if (zeroconfDiscoveryResult.IsChromeCastGroup):
 
                             # is this a Google Cast Group "add_cast" event? 
                             # if so, then it's probably a group leadership change that did not issue a call to
-                            # "remove_cast" as part of the update. we now have to determine which device in the 
-                            # group is the new leader, and update the group DiscoveryResult accordingly.
+                            # "remove_cast" as part of the update. we will verify the current leader after
+                            # applying the discovery result so the verified IP/port is not overwritten.
                             if (serviceType == "add_cast"):
 
-                                # verify the current leader of the group.
-                                # the device collection entry will be updated if a change was detected.
-                                self._VerifyMultizoneGroupLeader(scDevice)
+                                verifyGroupLeader = True
 
                             # is this a Google Cast Group "update_cast" event? 
-                            # if so, AND the device name did not change, then ignore the update since
-                            # we will pickup any group leader changes in the ActivateCastAppSpotify method.
+                            # if the device name, host IP, and port are all unchanged, ignore the update.
+                            # if the host IP or port changed (e.g. group leader failover), verify the leader.
                             elif (serviceType == "update_cast") and (not deviceNameChanged):
 
-                                _logsi.LogObject(SILevel.Verbose, "SpotifyConnectDevice info: \"%s\" (ignored; Cast Group device update)" % (scDevice.Name), scDevice.DiscoveryResult, excludeNonPublic=True)
-                                _logsi.LogObject(SILevel.Debug, "SpotifyConnectDevice info: %s (NEW DiscoveryResult ignored) [%s]" % (scDevice.Title, zeroconfDiscoveryResult.HostIpTitle), zeroconfDiscoveryResult, excludeNonPublic=True)
-                                return
+                                endpointChanged:bool = (
+                                    (zeroconfDiscoveryResult.HostIpAddress != scDevice.DiscoveryResult.HostIpAddress)
+                                    or (zeroconfDiscoveryResult.HostIpPort != scDevice.DiscoveryResult.HostIpPort)
+                                )
+                                if (not endpointChanged):
+                                    _logsi.LogObject(SILevel.Verbose, "SpotifyConnectDevice info: \"%s\" (ignored; Cast Group device update)" % (scDevice.Name), scDevice.DiscoveryResult, excludeNonPublic=True)
+                                    _logsi.LogObject(SILevel.Debug, "SpotifyConnectDevice info: %s (NEW DiscoveryResult ignored) [%s]" % (scDevice.Title, zeroconfDiscoveryResult.HostIpTitle), zeroconfDiscoveryResult, excludeNonPublic=True)
+                                    return
+                                verifyGroupLeader = True
 
                         # set zeroconf discovery result properties.
                         scDevice.DiscoveryResult = zeroconfDiscoveryResult
+
+                        # verify the current leader of the group AFTER assigning DiscoveryResult
+                        # so the verified leader's host/port is preserved.
+                        if (verifyGroupLeader):
+                            self._VerifyMultizoneGroupLeader(scDevice)
 
                         # update existing Spotify Connect Device in devices collection.
                         self._SpotifyConnectDevices.Items[idx] = scDevice
