@@ -1,6 +1,7 @@
 # import all classes from the namespace.
 from .spotifyconnectdeviceeventargs import SpotifyConnectDeviceEventArgs
 from .spotifyconnectdirectorytask import SpotifyConnectDirectoryTask
+from .spotifyconnectstateapi import SpotifyConnectStateAPI
 from .spotifyconnectzeroconfcastapptask import SpotifyConnectZeroconfCastAppTask
 from .spotifyconnectzeroconfcastcontroller import SpotifyConnectZeroconfCastController
 from .spotifyconnectzeroconfcastlistener import SpotifyConnectZeroconfCastListener
@@ -14,6 +15,7 @@ __all__ = [
     'SpotifyConnectZeroconfCastController',
     'SpotifyConnectZeroconfCastListener',
     'SpotifyConnectDirectoryTask', 
+    'SpotifyConnectStateAPI',
     'SpotifyConnectZeroconfListener',
     'SpotifyConnectZeroconfLaunchError', 'SpotifyConnectZeroconfPlaybackTransferError', 'SpotifyConnectDeviceNotFound',
 ]

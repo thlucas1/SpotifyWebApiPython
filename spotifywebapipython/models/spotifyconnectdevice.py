@@ -136,6 +136,13 @@ class SpotifyConnectDevice():
             value:str = self._Id.lower()
             if (value.find("_amzn_") > -1) and (value.count("-") > 2):
                 return True
+            
+        if (self._DeviceInfo):
+
+            # also check brand display name.
+            value:str = (self._DeviceInfo.BrandDisplayName or "").lower()
+            if (value in ["amazon"]):
+                return True
 
         return False
     

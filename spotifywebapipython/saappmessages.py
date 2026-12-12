@@ -30,6 +30,11 @@ class SAAppMessages:
     SAM0003E - The \"%s\" method \"%s\" argument must be of type \"%s\"; the \"%s\" type is not supported for this argument.
     """
 
+    MSG_SPOTIFY_CONNECT_STATE_API_RETRY_RESPONSE_STATUS:str = "Spotify Connect State API request returned with a %s status (%s); request will be retried"
+    """
+    Spotify Connect State API request returned with a %s status (%s); request will be retried
+    """
+
     MSG_SPOTIFY_WEB_API_ERROR:str = "SAM1001E - Spotify Web API returned an error status while processing the \"{methodname}\" method.\nStatus: {status} - {httpreason}\nMessage: \"{message}\""
     """
     SAM1001E - Spotify Web API returned an error status while processing the \"{methodname}\" method.\nStatus: {status} - {httpreason}\nMessage: \"{message}\"

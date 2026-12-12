@@ -6,6 +6,16 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.301 ] - 2026/12/11
+
+  * Added `SpotifyConnectStatePlayer` class that supports Spotify Connect devices via the Spotify internal "connect-state" API, which can be used for devices that the Spotify Web API marks as restricted (e.g. Sonos) so that playback is started as a real Spotify Connect session (visible and controllable from the Spotify apps).
+  * Updated `UserProfile` to set the `Product` property to `"premium"` if the Spotify Web API does not return a value for the `product` attribute from the [Get Current Users Profile](https://developer.spotify.com/personal/documentation/web-api/reference/get-current-users-profile) response.
+  * Updated `UserProfile` to set the `Country` and `EMail` properties to `"unknown"` if the Spotify Web API does not return a value for these attribute from the [Get Current Users Profile](https://developer.spotify.com/personal/documentation/web-api/reference/get-current-users-profile) response.
+  * Updated `SpotifyClient` to remove logic related to using the Spotify Web Player Cookie Credentials (e.g. old SP_DC / SP_KEY processing).  Spotify removed access to Spotify Web Player Credentials functionality as of 2025/05/12, so they have not been used in awhile (dead code).
+  * Removed `SpotifyWebPlayerToken` class (due to old SP_DC / SP_KEY processing).
+  * Removed `SpotifyClient.HasSpotifyWebPlayerCredentials` property.
+  * Added `SpotifyClient.HasSpotifyDesktopPlayerAuthToken` property; Returns true if Spotify Desktop Player authentication token has been configured for the current UserProfile loginid; otherwise, False.
+
 ###### [ 1.0.300 ] - 2026/12/02
 
   * Updated code to detect Sonos `SPOTIFY_LOCAL_QUEUE` music source, and set the active device accordingly if the Spotify Web API GetPlayState reports no active device.  This allows control of the Sonos device that is playing Spotify content via it's Local Queue.
@@ -1004,7 +1014,7 @@ Change are listed in reverse chronological order (newest to oldest).
 
 ###### [ 1.0.83 ] - 2024/08/15
 
-  * Updated `SpotifyClient.GetSpotifyConnectDevice` method to check if a Spotify Desktop Client Application OAuth2 token exists when a PlayerTransfer targets a Sonos device.  If not found, then control will be transferred to the Sonos device using it's local queue; if found, then Spotify Connect will reconnect to the device and control will be transferred to the Sonos device using Spotify Connect.
+  * Updated `SpotifyClient.GetSpotifyConnectDevice` method to check if a Spotify Desktop Player authentication token exists when a PlayerTransfer targets a Sonos device.  If not found, then control will be transferred to the Sonos device using it's local queue; if found, then Spotify Connect will reconnect to the device and control will be transferred to the Sonos device using Spotify Connect.
 
 ###### [ 1.0.82 ] - 2024/08/15
 

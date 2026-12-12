@@ -26,8 +26,8 @@ from zeroconf import Zeroconf
 from .oauthcli import AuthClient
 from .vibrant import Vibrant, Palette, ColorThiefFast
 from .models import *
-from .models import UserProfile as UserProfileCurrentUser
-from .spotifyconnect import SpotifyConnectDirectoryTask, SpotifyConnectDeviceNotFound
+from .models.userprofile import SPOTIFY_PRODUCT_PREMIUM, UserProfile as UserProfileCurrentUser
+from .spotifyconnect import SpotifyConnectDirectoryTask, SpotifyConnectDeviceNotFound, SpotifyConnectStateAPI
 from .saappmessages import SAAppMessages
 from .spotifyapierror import SpotifyApiError
 from .spotifyapimessage import SpotifyApiMessage
@@ -36,7 +36,6 @@ from .spotifymediatypes import SpotifyMediaTypes
 from .spotifytypeprefixes import SpotifyTypePrefixes
 from .spotifywebapiauthenticationerror import SpotifyWebApiAuthenticationError
 from .spotifywebapierror import SpotifyWebApiError
-from .spotifywebplayertoken import SpotifyWebPlayerToken
 from .zeroconfapi.zeroconfconnect import ZeroconfConnect, ZeroconfGetInfo, ZeroconfResponse, SpotifyZeroconfApiError
 from .sautils import (
     _xmlGetInnerText, 
@@ -69,6 +68,7 @@ from .const import (
     TRACE_WARN_SPOTIFY_SEARCH_NO_MARKET,
     VERSION
 )
+from spotifywebapipython import spotifywebapierror
 
 CACHE_SOURCE_CACHED:str = "cached"
 CACHE_SOURCE_CURRENT:str = "current"
@@ -170,8 +170,10 @@ class SpotifyClient:
                 Default is True.
             spotifyWebPlayerCookieSpdc (str):
                 Spotify Web Player Cookie credentials `sp_dc` value.  
+                DEPRECATED - no longer used, but left here to maintain compatibility.
             spotifyWebPlayerCookieSpkey (str):
                 Spotify Web Player Cookie credentials `sp_key` value.
+                DEPRECATED - no longer used, but left here to maintain compatibility.
                 
         The `spotifyConnectUsername`, `spotifyConnectPassword` and `spotifyConnectLoginId` arguments are only used
         when a Spotify Connect account switch is performed on a selected player device.  Note that these credentials
@@ -194,10 +196,6 @@ class SpotifyClient:
         since Spotify Connect devices are not being tracked.  It is recommended that you disable the Directory task if
         you only wish to access methods that retrieve Spotify catalog information, as it speeds up the startup time of the
         client initialization and does not consume extra resources.
-
-        If the `spotifyWebPlayerCookieSpdc` and `spotifyWebPlayerCookieSpkey` argument values are specified, then an
-        "elevated" access token (created from the argument values) will be used for all player-control related methods.
-        This will give the endpoints the same access that the Spotify Web Player has.
         """
         # validations.
         if zeroconfClient is not None and (not isinstance(zeroconfClient, Zeroconf)):
@@ -226,7 +224,7 @@ class SpotifyClient:
         self._ConfigurationCache:dict = {}
         self._ConfigurationDataPath:str = None
         self._DefaultDeviceId:str = None
-        self._HasSpotifyWebPlayerCredentials:bool = False
+        self._HasSpotifyDesktopPlayerAuthToken:bool = False
         self._IsDisposed:bool = False
         self._Manager:PoolManager = manager
         self._PlayerLastPlayedInfo:PlayerLastPlayedInfo = None
@@ -236,10 +234,7 @@ class SpotifyClient:
         self._SpotifyConnectDiscoveryTimeout:float = float(spotifyConnectDiscoveryTimeout)
         self._SpotifyConnectDirectory:SpotifyConnectDirectoryTask = None
         self._SpotifyConnectDirectoryEnabled:bool = spotifyConnectDirectoryEnabled
-        self._SpotifyWebPlayerCookieSpdc:str = spotifyWebPlayerCookieSpdc
-        self._SpotifyWebPlayerCookieSpkey:str = spotifyWebPlayerCookieSpkey
-        self._SpotifyWebPlayerToken:SpotifyWebPlayerToken = None
-        self._SpotifyWebPlayerToken_RLock:threading.RLock = threading.RLock()
+        self._SpotifyConnectStateAPI:SpotifyConnectStateAPI = None
         self._TokenStorageDir:str = tokenStorageDir
         self._TokenStorageFile:str = tokenStorageFile
         self._TokenUpdater:Callable = tokenUpdater
@@ -428,12 +423,12 @@ class SpotifyClient:
 
 
     @property
-    def HasSpotifyWebPlayerCredentials(self) -> bool:
+    def HasSpotifyDesktopPlayerAuthToken(self) -> bool:
         """ 
-        Returns true if Spotify Web Player credentials have been configured for the current 
-        UserProfile loginid; otherwise, False.
+        Returns true if Spotify Desktop Player authentication token has been configured 
+        for the current UserProfile loginid; otherwise, False.
         """
-        return self._HasSpotifyWebPlayerCredentials
+        return self._HasSpotifyDesktopPlayerAuthToken
     
 
     @property
@@ -499,24 +494,6 @@ class SpotifyClient:
         on a manufacturer device.               
         """
         return self._SpotifyConnectUsername
-    
-
-    @property
-    def SpotifyWebPlayerCookieSpdc(self) -> str:
-        """ 
-        Spotify Web Player Cookie credentials `sp_dc` value used to create an elevated access token
-        for accessing Spotify Web API services related to the player.
-        """
-        return self._SpotifyWebPlayerCookieSpdc
-    
-
-    @property
-    def SpotifyWebPlayerCookieSpkey(self) -> str:
-        """ 
-        Spotify Web Player Cookie credentials `sp_key` value used to create an elevated access token
-        for accessing Spotify Web API services related to the player.
-        """
-        return self._SpotifyWebPlayerCookieSpkey
     
 
     @property
@@ -885,88 +862,6 @@ class SpotifyClient:
         msg.ResponseData = responseData
 
 
-    def _GetSpotifyWebPlayerTokenHeaderValue(
-        self,
-        scDevice:SpotifyConnectDevice=None,
-        ) -> str:
-        """
-        Retrieves a SpotifyWebPlayer token header value, if Spotify Web Player cookie credentials 
-        are defined.
-
-        Args:
-            scDevice (SpotifyConnectDevice):
-                A resolved SpotifyConnectDevice object.
-
-        Returns:
-            A token header value that can be used in the request header authorization variable;
-            otherwise, None.
-
-        The value returned will be a `Bearer: token` string that can be used in a request header 
-        authorization key for Spotify Web API endpoints that start playback on a device.
-
-        Credentials can be specified via the class constructor, or in the Token Cache File.  
-
-        The class constructor `spotifyWebPlayerCookieSpdc` and `spotifyWebPlayerCookieSpkey`
-        arguments are the easiest way to specify the values, as it eliminates JSON formatting errors.  
-
-        The Token Cache File is queried for a key value of "SpotifyWebPlayerCookieCredentials/Shared/YOUR_SPOTIFY_LOGIN_ID",
-        which will contain the `sp_key` and `sp_dc` values of the cookie credentials.  
-
-        The credentials are then converted into an authorization access token which is used by 
-        Spotify Web API endpoints.
-        """
-        # are spotify web player credentials configured? if not, then don't bother!
-        if (not self._HasSpotifyWebPlayerCredentials):
-            return None
-
-        # make the following thread-safe, so we don't retrieve multiple tokens.
-        with self._SpotifyWebPlayerToken_RLock:
-
-            # if token already retrieved and has not expired, then use it.
-            if (self._SpotifyWebPlayerToken is not None) and (not self._SpotifyWebPlayerToken.IsExpired):
-                _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_WEB_PLAYER_TOKEN_INUSE, colorValue=SIColors.Gold)
-                return self._SpotifyWebPlayerToken.HeaderValue
-
-            # was a device argument passed?  if not, then just refresh the token.
-            if (scDevice is None):
-
-                # get spotify web player access token info from spotify web player cookie credentials.
-                _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_WEB_PLAYER_TOKEN_REFRESHED % (self._SpotifyConnectLoginId), colorValue=SIColors.Gold)
-                self._SpotifyWebPlayerToken = SpotifyWebPlayerToken(
-                    profileId=self._SpotifyConnectLoginId,
-                    tokenStorageDir=self._TokenStorageDir,
-                    tokenStorageFile=self._TokenStorageFile,
-                    spotifyWebPlayerCookieSpdc=self._SpotifyWebPlayerCookieSpdc,
-                    spotifyWebPlayerCookieSpkey=self._SpotifyWebPlayerCookieSpkey)
-
-                if self._SpotifyWebPlayerToken is not None:
-                    _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_WEB_PLAYER_TOKEN_INUSE, colorValue=SIColors.Gold)
-                    return self._SpotifyWebPlayerToken.HeaderValue
-
-            else:
-
-                # was the device resolved? if not, then don't bother!
-                if (not isinstance(scDevice, SpotifyConnectDevice)):
-                    return None
-
-                # get spotify web player access token info from spotify web player cookie credentials.
-                _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_WEB_PLAYER_TOKEN_REFRESHED % (self._SpotifyConnectLoginId), colorValue=SIColors.Gold)
-                self._SpotifyWebPlayerToken = SpotifyWebPlayerToken(
-                    profileId=self._SpotifyConnectLoginId,
-                    tokenStorageDir=self._TokenStorageDir,
-                    tokenStorageFile=self._TokenStorageFile,
-                    spotifyWebPlayerCookieSpdc=self._SpotifyWebPlayerCookieSpdc,
-                    spotifyWebPlayerCookieSpkey=self._SpotifyWebPlayerCookieSpkey)
-
-                if self._SpotifyWebPlayerToken is not None:
-                    _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_WEB_PLAYER_TOKEN_INUSE, colorValue=SIColors.Gold)
-                    return self._SpotifyWebPlayerToken.HeaderValue
-
-        # return result to caller.
-        return None
-
-
-
     def _LoadConfigurationData(
         self, 
         dataKey:str,
@@ -1179,7 +1074,7 @@ class SpotifyClient:
             _logsi.LogVerbose("SpotifyClient is initializing Spotify Connect Directory task")
 
             # reset has credentials indicator.
-            self._HasSpotifyWebPlayerCredentials = False
+            self._HasSpotifyDesktopPlayerAuthToken = False
 
             # if user profile is not set, then it denotes a token has not been assigned yet!
             # an authorization token MUST be assigned before we can start processing
@@ -1193,52 +1088,21 @@ class SpotifyClient:
                 _logsi.LogVerbose("Spotify Connect LoginId not specified on class constructor; using Spotify UserProfile ID value \"%s\"" % (self._UserProfile.Id), colorValue=SIColors.Coral)
                 self._SpotifyConnectLoginId = self._UserProfile.Id
 
+            # create Spotify Connect State API instance for the specified user loginid.
+            self._SpotifyConnectStateAPI = SpotifyConnectStateAPI(
+                manager=self._Manager,
+                loginId=self._SpotifyConnectLoginId,
+                tokenStorageDir=self.TokenStorageDir,
+                tokenStorageFile=self.TokenStorageFile,
+            )
+
+            # indicate if we have Spotify Desktop Player authentication token.
+            self._HasSpotifyDesktopPlayerAuthToken = self._SpotifyConnectStateAPI.HasSpotifyDesktopPlayerAuthToken
+            _logsi.LogVerbose("Spotify Connect LoginId \"%s\" HasSpotifyDesktopPlayerAuthToken flag: %s" % (self._SpotifyConnectLoginId, self._HasSpotifyDesktopPlayerAuthToken), colorValue=SIColors.Coral)
+
             # retrieve player last played info for the user from config data file.
             playerLastPlayedData:dict = self._LoadConfigurationData(f"{self._SpotifyConnectLoginId}/{CONFIG_DATA_KEY_PLAYERLASTPLAYEDINFO}", PlayerLastPlayedInfo())
             self._PlayerLastPlayedInfo = PlayerLastPlayedInfo.FromDictionary(playerLastPlayedData)
-
-            try:
-
-                # were Spotify Web Player cookie credentials specified on the class constructor?
-                if (self._SpotifyWebPlayerCookieSpdc is not None) and (self._SpotifyWebPlayerCookieSpkey is not None):
-
-                    # yes - indicate we have Spotify Web Player cookie credentials.
-                    self._HasSpotifyWebPlayerCredentials = True
-                    _logsi.LogVerbose("Spotify Web Player cookie credentials were specified on the class constructor")
-
-                else:
-
-                    # no - check if the Spotify Web Player cookie credentials are defined in Token cache File.
-                    # Example: SpotifyWebPlayerCookieCredentials/Shared/YOUR_SPOTIFY_LOGIN_ID
-                    self._HasSpotifyWebPlayerCredentials = AuthClient.HasTokenForKey(
-                        clientId=None,
-                        tokenProviderId='SpotifyWebPlayerCookieCredentials',
-                        tokenProfileId=self._SpotifyConnectLoginId,
-                        tokenStorageDir=self._TokenStorageDir,
-                        tokenStorageFile=self._TokenStorageFile,
-                    )
-
-                    if (self._HasSpotifyWebPlayerCredentials):
-                        _logsi.LogVerbose("Spotify Web Player cookie credentials were specified in the Token Cache File")
-
-                # NOTE: as of 2025/05/12, Spotify removed access to Spotify Web Player Credentials functionality;
-                # the `self._HasSpotifyWebPlayerCredentials = False` flag is set here to automatically disable the functionality.
-                # I left the code that checks this flag in place elsewhere in case credentials are re-enabled in the future.
-
-                # disable Spotify Web Player Cookie Credentials functionality.
-                _logsi.LogVerbose("Spotify Web Player cookie credentials are no longer supported by Spotify as of 2025/05/12!", colorValue=SIColors.Red)
-                self._HasSpotifyWebPlayerCredentials = False
-
-            except Exception as ex:
-
-                # could not detect player credentials; assume none.
-                self._HasSpotifyWebPlayerCredentials = False
-
-                # ignore exceptions, as transfer will still work.
-                pass
-
-            # trace.
-            _logsi.LogVerbose("Spotify Connect LoginId \"%s\" HasSpotifyWebPlayerCredentials flag: %s" % (self._SpotifyConnectLoginId, self._HasSpotifyWebPlayerCredentials), colorValue=SIColors.Coral)
 
             # create new Spotify Connect Directory instance.
             self._SpotifyConnectDirectory = SpotifyConnectDirectoryTask(self, self._ZeroconfClient, self._SpotifyConnectDiscoveryTimeout)
@@ -1797,13 +1661,9 @@ class SpotifyClient:
             # resolve the device object from the device id.
             scDevice:SpotifyConnectDevice = self._ResolveDeviceObject(deviceId, False)
 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue(scDevice)
-
             # is this an active Sonos device?
             # Sonos device can still be active, even if there is no active device in Spotify playstate.
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            if (scDevice is not None) and (scDevice.IsSonos):
 
                 # trace.
                 _logsi.LogVerbose("Items will be added to Sonos local queue for device: %s" % (scDevice.Title))
@@ -1842,7 +1702,7 @@ class SpotifyClient:
 
                     # execute spotify web api request.
                     msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/queue')
-                    msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                    msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                     msg.UrlParameters = urlParms
                     self.MakeRequest('POST', msg)
 
@@ -4005,10 +3865,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("filterCriteria", filterCriteria)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get a list of new album releases", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # validations.
             if limit is None: 
                 limit = 20
@@ -4107,7 +3963,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20260211 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -5067,10 +4923,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("sortResult", sortResult)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get Spotify catalog information about artists similar to a given artist", apiMethodParms)
             
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # validations.
             if sortResult is None: 
                 sortResult = True
@@ -5085,7 +4937,7 @@ class SpotifyClient:
 
             # execute spotify web api request.
             msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/artists/{id}/related-artists'.format(id=artistId))
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
             self.MakeRequest('GET', msg)
 
             # process results.
@@ -5105,7 +4957,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20241127 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -5470,10 +5322,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("sortResult", sortResult)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get Spotify catalog information about an artist's top tracks", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # validations.
             if sortResult is None: 
                 sortResult = True
@@ -5517,7 +5365,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20260211 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -6192,10 +6040,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("locale", locale)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get a single category used to tag items in Spotify", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # validations.
             if (refresh is None):
                 refresh = True
@@ -6237,7 +6081,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20260211 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -6346,10 +6190,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("sortResult", sortResult)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get a page of categories used to tag items in Spotify", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # validations.
             if limit is None: 
                 limit = 20
@@ -6433,7 +6273,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20260211 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -6653,10 +6493,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("sortResult", sortResult)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get a list of Spotify playlists tagged with a particular category", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # validations.
             if limit is None: 
                 limit = 20
@@ -6689,7 +6525,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/browse/categories/{category_id}/playlists'.format(category_id=categoryId))
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.UrlParameters = urlParms
                 self.MakeRequest('GET', msg)
 
@@ -6744,7 +6580,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20241127 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -7734,10 +7570,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("sortResult", sortResult)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get a list of Spotify featured playlists", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # validations.
             if limit is None: 
                 limit = 20
@@ -7773,7 +7605,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/browse/featured-playlists')
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.UrlParameters = urlParms
                 self.MakeRequest('GET', msg)
 
@@ -7824,7 +7656,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20241127 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -7890,10 +7722,6 @@ class SpotifyClient:
             _logsi.EnterMethod(SILevel.Debug, apiMethodName)
             _logsi.LogVerbose("Get a sorted list of available genres")
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # validations.
             if (refresh is None):
                 refresh = True
@@ -7908,7 +7736,7 @@ class SpotifyClient:
                 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/recommendations/available-genre-seeds')
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 self.MakeRequest('GET', msg)
 
                 # process results.
@@ -7925,7 +7753,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20241127 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -8299,10 +8127,6 @@ class SpotifyClient:
             _logsi.EnterMethod(SILevel.Debug, apiMethodName)
             _logsi.LogVerbose("Get a sorted list of available markets (country codes)")
             
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # validations.
             if (refresh is None):
                 refresh = True
@@ -8334,7 +8158,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20260211 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -9726,10 +9550,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("excludeItems", excludeItems)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get a playlist owned by a Spotify user", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # ensure market was either supplied or implied; default if neither.
             market = self._ValidateMarket(market)
             
@@ -9778,7 +9598,7 @@ class SpotifyClient:
 
             # execute spotify web api request.
             msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/playlists/{id}'.format(id=playlistId))
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
             msg.UrlParameters = urlParms
             self.MakeRequest('GET', msg)
 
@@ -10004,10 +9824,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("limitTotal", limitTotal)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get full details of the items of a playlist owned by a Spotify user", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # validations.
             if limit is None: 
                 limit = 20
@@ -10052,7 +9868,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/playlists/{id}/items'.format(id=playlistId))
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.UrlParameters = urlParms
                 self.MakeRequest('GET', msg)
 
@@ -10195,10 +10011,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("filterCriteria", filterCriteria)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get a list of the users playlist favorites", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # validations.
             if limit is None: 
                 limit = 20
@@ -10228,7 +10040,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/playlists')
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.UrlParameters = urlParms
                 self.MakeRequest('GET', msg)
 
@@ -10387,10 +10199,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("sortResult", sortResult)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get a list of the playlists owned or followed by a Spotify user", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # validations.
             if limit is None: 
                 limit = 20
@@ -10469,7 +10277,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20260211 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -11101,7 +10909,7 @@ class SpotifyClient:
         verifyTimeout:float=5.0,
         refreshDeviceList:bool=False,
         activateDevice:bool=True,
-        delay:float=0.25
+        delay:float=0.25,
         ) -> Device:
         """
         Get information about a specific Spotify Connect player device, and (optionally)
@@ -11204,93 +11012,36 @@ class SpotifyClient:
                 _logsi.LogVerbose("Spotify Player device was not found, and there is no active Spotify player; no need to re-activate")
                 return None
 
+            # refresh Spotify Desktop Player authentication token credentials flag.
+            self._HasSpotifyDesktopPlayerAuthToken = self._SpotifyConnectStateAPI.HasSpotifyDesktopPlayerAuthToken
+
             discovery:ZeroconfDiscoveryResult = scDevice.DiscoveryResult
             info:ZeroconfGetInfo = scDevice.DeviceInfo
             scDevice.WasReConnected = False
+            isActiveDeviceSonosLocalQueue:bool = False
 
-            # is the device to activate a Sonos? if not, then verify device about to be deactivated.
-            if (scDevice.IsSonos == False):
-                
-                # get the currently active player device.
-                scActiveDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetActiveDevice(refresh=False)
-                if (scActiveDevice) and (scActiveDevice.IsSonos):
+            # get the currently active player device.
+            scActiveDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetActiveDevice(refresh=False)
+            if (scActiveDevice) and (scActiveDevice.IsSonos):
 
-                    # if the active device is a Sonos device, and it's playing something on the 
-                    # SPOTIFY_LOCAL_QUEUE, then we need to pause it's playback as BOTH it and the 
-                    # new device could play Spotify content at the same time.
-                    playerPlayStateSonos:PlayerPlayState = self.GetPlayerPlaybackStateSonos(scActiveDevice)
-                    if (playerPlayStateSonos) and (playerPlayStateSonos.DeviceMusicSource == SONOS_MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE):
-                        try:
-                            _logsi.LogVerbose("Spotify Local Queue is active on Sonos device %s; pausing playback on the device" % (scActiveDevice.Title))
-                            sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scActiveDevice)
-                            sonosPlayer.pause()
-                        except:
-                            # ignore exceptions, since this is a convenience call to pause the player.
-                            pass
+                # if the active device is a Sonos device, and it's playing something on the 
+                # SPOTIFY_LOCAL_QUEUE, then we need to pause it's playback as BOTH it and the 
+                # new device could play Spotify content at the same time.
+                playerPlayStateSonos:PlayerPlayState = self.GetPlayerPlaybackStateSonos(scActiveDevice)
+                if (playerPlayStateSonos) and (playerPlayStateSonos.DeviceMusicSource == SONOS_MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE):
+                    isActiveDeviceSonosLocalQueue = True
+                    try:
+                        _logsi.LogVerbose("Spotify Local Queue is active on Sonos device %s; pausing playback on the device" % (scActiveDevice.Title))
+                        sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scActiveDevice)
+                        sonosPlayer.pause()
+                    except Exception as ex:
+                        # ignore exceptions, since this is a convenience call to pause the player.
+                        pass
 
             # is the device already active? if so, then we are done.
-            if (scDevice.IsActiveDevice):
+            if (scDevice.IsActiveDevice) and (isActiveDeviceSonosLocalQueue == False):
                 _logsi.LogVerbose("Spotify Connect device %s is already active; no need to re-activate" % (scDevice.Title))
                 return scDevice
-
-            # is this an amazon device? if so, then we will issue a transfer playback call 
-            # to wake it up and make it the active device.  this call usually fails so we
-            # will wrap it up in a "try ... catch" block.  we will keep calling transfer
-            # playback until it activates the device, or we time out.
-            if (scDevice.IsAmazonDevice):
-                if (activateDevice):
-
-                    # wait for the amazon device to become the active device.
-                    loopTotalDelay:float = 0
-                    LOOP_DELAY:float = 0.500
-                    while True:
-                        
-                        try:
-                            _logsi.LogVerbose("Re-activating Amazon Spotify Connect device: %s" % (scDevice.Title))
-
-                            # are spotify web player credentials configured? if so, then we will use them to create
-                            # an elevated authorization access token for the Spotify Web API endpoint call.
-                            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
-                            # build spotify web api request parameters.
-                            reqData:dict = \
-                            {
-                                'device_ids': [(scDevice.DeviceIdActivated or scDevice.Id)],
-                                'play': False
-                            }
-
-                            # execute spotify web api request.
-                            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player')
-                            msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
-                            msg.RequestJson = reqData
-                            self.MakeRequest('PUT', msg)
-            
-                        except Exception as ex:
-                            _logsi.LogVerbose("Ignored Amazon Spotify Connect reactivation exception for device: %s - %s" % (scDevice.Title, str(ex)))
-
-                        # wait just a bit between active device queries.
-                        _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % LOOP_DELAY)
-                        time.sleep(LOOP_DELAY)
-                        loopTotalDelay = loopTotalDelay + LOOP_DELAY
-
-                        # get the currently active player device.
-                        scActiveDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetActiveDevice(refresh=True)
-
-                        # is the amazon device the active player device? if so, then we are done.
-                        if (scActiveDevice is not None):
-                            if (scActiveDevice.Name == scDevice.Name) or (scActiveDevice.Id == scDevice.Id):
-                                _logsi.LogVerbose("Amazon Spotify Connect device %s is now the active player device; device found within %f seconds of Connect" % (scDevice.Title, loopTotalDelay))
-                                scDevice = scActiveDevice
-                                break
-
-                        # only check so many times before we give up;
-                        # we will keep checking until we find the device, or we exceed the verifyTimeout value.
-                        if (loopTotalDelay > verifyTimeout):
-                            _logsi.LogWarning("Verification timeout waiting for Amazon Spotify Connect device %s to become the active device; device not activated within %f seconds of Connect" % (scDevice.Title, verifyTimeout))
-                            break
-
-                    # return device to caller.
-                    return scDevice
 
             # is the device in the player device list? if so, then it's ready to be selected.
             # note that if another user is controlling the device, then it will not be in the 
@@ -11299,41 +11050,35 @@ class SpotifyClient:
                 _logsi.LogVerbose("Spotify Connect device %s is already in the available device list; no need to re-activate" % (scDevice.Title))
                 return scDevice
 
-            # if this is a Sonos device and there is no Spotify Client Application token then don't bother.
-            # in this case, we will exit and let the calling method switch to the Sonos device and play 
-            # using the Sonos local queue.
-            if (scDevice.IsSonos):
-
-                # check if the Spotify Desktop Application Client oauth2 token is defined.
-                hasToken:bool = AuthClient.HasTokenForKey(
-                    clientId=SPOTIFY_DESKTOP_APP_CLIENT_ID,
-                    tokenProviderId='SpotifyWebApiAuthCodePkce',
-                    tokenProfileId=self._SpotifyConnectLoginId,
-                    tokenStorageDir=self.TokenStorageDir,
-                    tokenStorageFile=self.TokenStorageFile,
-                )
-                
-                # if no token, then just return the device and hope it works.
-                if not hasToken:
-                    _logsi.LogVerbose("Spotify Desktop Application Client oauth2 token was not found for Spotify LoginId: '%s'" % (self._SpotifyConnectLoginId))
-                    return scDevice
-
-                # get Sonos Controller instance for the device.
-                _logsi.LogVerbose("Target device is Sonos; getting Sonos Controller instance for device %s" % (scDevice.Title))
-                sonosPlayer = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
-
             # was device activation requested?  if not, then we are done.
             if (not activateDevice):
                 _logsi.LogVerbose("Activation not requested for Spotify Connect device: %s" % (scDevice.Title))
                 return scDevice
             
-            # at this point, we will try to activate the device if needed.
-                    
-            # chromecast devices always require activation if they are not the active device.
-            # note that `transferPlayback=false`, as transfer should be done after we return to caller.
+            # at this point, we will try to activate the device; we will do this 1 of 2 ways:
+            # 1) using Spotify Connect State API transfer command.
+            #    this is only attempted if the Spotify Desktop Player authentication token is 
+            #    defined in the token cache file for the loginId.
+            # 2) using Spotify connect Zeroconf addUser endpoint.
+            # 3) using Spotify Web API transfer playback (Amazon devices only).
+
+            # determines auto-play behavior if the device is activated:
+            # - None  - restore the current play state.  
+            # - True  - resume playback on the device.  
+            # - False - pause playback on the device.  
+            playOnActivate:bool = True # resume playback
+
             if (scDevice.IsChromeCast):
 
+                # note that Chromecast devices have to be activated before transferring playback
+                # in order for Spotify Connect State API to find them!
+                # Chromecast devices always require activation if they are not the active device.
+                # note that `transferPlayback=false`, as player transfer will take place later.
+
                 try:
+
+                    # pause playback on transfer, and let the calling method resume if necessary.
+                    playOnActivate = False
 
                     # activate the spotify cast application on the device.
                     _logsi.LogVerbose("Activating Chromecast Spotify Connect device: %s on host ip: %s" % (scDevice.Title, scDevice.DiscoveryResult.HostIpTitle))
@@ -11349,12 +11094,120 @@ class SpotifyClient:
                     _logsi.LogVerbose("Activating Chromecast Spotify Connect device: %s on host ip: %s (attempt #2)" % (scDevice.Title, scDevice.DiscoveryResult.HostIpTitle))
                     deviceIdActivated:str = self._SpotifyConnectDirectory.ActivateCastAppSpotify(scDevice.Id or scDevice.Name, transferPlayback=False, activateAppMediaReceiverOnGroupMembers=True)
 
+                # update list of Spotify Web API player devices, as the `ActivateCastAppSpotify` 
+                # will register (or add) the chromecast device to the list of player devices.
+                self._SpotifyConnectDirectory.UpdatePlayerDevices()
+
                 # re-fetch device instance, as it has updated properties from the activation sequence.
-                # do not need to refresh from Spotify Web API, as only zeroconf response data was changed.
                 scDevice = self._SpotifyConnectDirectory.GetDevice(deviceValue, refreshDynamicDevices=False)
                 
-                # return device to caller.
+            if (scDevice.IsAmazonDevice):
+
+                # Amazon devices stutter when the `Transfer(play=resume)` is specified.
+                # we will use `Transfer(play=pause)` instead, which prevents the stutter.
+
+                # pause playback on transfer, and let the calling method resume if necessary.
+                playOnActivate = False
+
+            # if Spotify Desktop Player authentication token is defined, then try using the Spotify
+            # Connect State API to transfer play to the device; if that works, then we are done.
+            # if that doesn't work, then we will try activating the device via Spotify Connect Zeroconf.
+            if (self._HasSpotifyDesktopPlayerAuthToken):
+
+                deviceIdFrom:str = None 
+
+                # get the currently active player device.
+                # we will pass this to the transfer command so that it can pause the from device
+                # prior to transferring control; for Chromecast devices, this will prevent the 2-3 
+                # seond loss of song play while the Spotify castapp is being activated.
+                scActiveDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetActiveDevice(refresh=False)
+                if (scActiveDevice):
+                    deviceIdFrom = scActiveDevice.Id
+
+                # wait for the device to become the active device.
+                loopTotalDelay:float = 0
+                LOOP_DELAY:float = 0.500
+                while True:
+
+                    try:
+
+                        _logsi.LogVerbose("Activating device via Spotify Connect State API for device: %s" % (scDevice.Title))
+                        self._SpotifyConnectStateAPI.Transfer(scDevice.Id, deviceIdFrom=deviceIdFrom, play=playOnActivate)
+                        scDevice = self._WaitForActiveDevice(scDevice, verifyTimeout, raiseExceptionOnTimeout=True)
+
+                        # for some reason, Sonos devices stutter when the `Transfer(play=resume)` is specified.
+                        # note that `Transfer(play=pause)` cannot be used, as the player stays paused.
+                        # pausing the player via the `PlayerPause` gets rid of that (dunno why - it just works).
+                        if (scDevice.IsSonos):
+                            _logsi.LogVerbose("Pausing device via Spotify Connect State API for device: %s" % (scDevice.Title))
+                            self._SpotifyConnectStateAPI.PlayerPause(scDevice.Id)
+
+                    except SpotifyApiError as ex:
+
+                        # if it's a `COMMAND_FAILURE` response, then we will retry the command;
+                        # anything else, give up on the activation and fall into the
+                        # Spotify Connect Zeroconf activation process.
+                        if (ex.Message.find("COMMAND_FAILED - ") == -1):
+                            break
+
+                    except Exception as ex:
+
+                        # if unhandled exception, then give up on the activation and fall into the
+                        # the Spotify Connect Zeroconf activation process.
+                        break
+
+                    # get the currently active player device.
+                    scActiveDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetActiveDevice(refresh=True)
+
+                    # is the device the active player device? if so, then we are done.
+                    if (scActiveDevice is not None):
+                        if (scActiveDevice.Name == scDevice.Name) or (scActiveDevice.Id == scDevice.Id):
+                            _logsi.LogVerbose("Spotify Connect device %s is now the active player device; device found within %f seconds of Connect" % (scDevice.Title, loopTotalDelay))
+                            scDevice = scActiveDevice
+                            return scDevice
+
+                    # only check so many times before we give up;
+                    # we will keep checking until we find the device, or we exceed the verifyTimeout value.
+                    if (loopTotalDelay > verifyTimeout):
+                        _logsi.LogWarning("Verification timeout waiting for Spotify Connect device %s to become the active device (via Connect State API); device not activated within %f seconds of Connect" % (scDevice.Title, verifyTimeout))
+                        break
+
+                    # wait just a bit between active device queries.
+                    _logsi.LogVerbose("Waiting %s seconds for Spotify Connect State API to register device %s to the available device list" % (LOOP_DELAY, scDevice.Title))
+                    time.sleep(LOOP_DELAY)
+                    loopTotalDelay = loopTotalDelay + LOOP_DELAY
+
+            # if the Spotify Connect State API was not able to activate the device, or if
+            # Spotify Desktop Player authentication token is not defined, then we are done for 
+            # specified device types (chromecast, amazon, etc); for other device types, we
+            # will try activating the device using Spotify Connect Zeroconf.
+
+            if (scDevice.IsChromeCast):
+
+                # for chromecast devices, we will let the calling method transfer playback
+                # to the device.  at this point, the chromecast device should have been 
+                # added to the Spotify Web API player device list, but it is only temporary
+                # and the device MUST be activated within @20 seconds; failure to activate
+                # after the @20 seconds removes it from the device list!
                 return scDevice
+
+            if (scDevice.IsSonos):
+
+                # for Sonos devices, we will let the calling method transfer playback to 
+                # the device; this is usually done by adding items to the Sonos Local Queue.
+                # note that a Spotify Connect session will not be active when this happens,
+                # and the official Spotify Apps will not show what is playing on the Sonos device
+                # either; however, the SpotifyWebApiPython will know what is playing on the
+                # Sonos device, and the SoCo API is used to control the Sonos player.
+
+                # get Sonos Controller instance for the device.
+                _logsi.LogVerbose("Target device is Sonos; getting Sonos Controller instance for device %s" % (scDevice.Title))
+                sonosPlayer = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
+
+            # --------------------------------------------------------------------------------
+            # at this point, we will try to activate the device via Spotify Connect Zeroconf.
+            # --------------------------------------------------------------------------------
+            _logsi.LogVerbose('Activating device via Spotify Connect Zeroconf')
 
             zcfResult:ZeroconfResponse
 
@@ -11409,18 +11262,18 @@ class SpotifyClient:
                 # if not, then it's a lost cause at this point since it's probably in an UNKNOWN state.
                 if sonosMusicSource != SONOS_MUSIC_SOURCE_SPOTIFY_CONNECT:
                     _logsi.LogVerbose("Sonos device %s music source after Connect is not SPOTIFY_CONNECT; it will probably fail to play" % (scDevice.Title))
-                elif (self.HasSpotifyWebPlayerCredentials):
-                    # if using Spotify Web Player credentials, then we don't have to wait for device.
-                    _logsi.LogVerbose("Sonos device with Spotify Web Player Credentials detected; no need to wait for device active player device")
+                elif (self.HasSpotifyDesktopPlayerAuthToken):
+                    # if using Spotify Desktop Player authentication token, then we don't have to wait for device.
+                    _logsi.LogVerbose("Sonos device with Spotify Desktop Player authentication token detected; no need to wait for device active player device")
                     return scDevice
                 else:
-                    # if not using Spotify Web Player credentials, then resume play on the device.
+                    # if not using Spotify Desktop Player authentication token, then resume play on the device.
                     # at this point the music source is "SPOTIFY_CONNECT", so it should transfer control.
                     self.PlayerMediaResume(scDevice)
 
-            # at this point the Sonos music source should be set to SPOTIFY_CONNECT, and control
-            # transferred to the device.  note that the Sonos device will still NOT appear in the 
-            # player device list, but SHOULD be the active (restricted) device in player state.
+                # at this point the Sonos music source should be set to SPOTIFY_CONNECT, and control
+                # transferred to the device.  note that the Sonos device will still NOT appear in the 
+                # player device list, but SHOULD be the active (restricted) device in player state.
                 
             # wait for the device to enter the Spotify Web API player device list, or
             # to become the active device.  
@@ -11428,48 +11281,7 @@ class SpotifyClient:
             # appear as the active (restricted) device!  Note that if using Spotify Web Player 
             # Credentials, they will not appear as the active device until AFTER the transfer
             # playback endpoint has been called.
-            loopTotalDelay:float = 0
-            LOOP_DELAY:float = 0.350
-            while True:
-                        
-                # wait just a bit between available device list queries.
-                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % LOOP_DELAY)
-                time.sleep(LOOP_DELAY)
-                loopTotalDelay = loopTotalDelay + LOOP_DELAY
-
-                # refresh the player device list, and return the active device.
-                scActiveDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.RefreshDynamicDevices()
-
-                # is the device the active player device?
-                # sometimes restricted devices will not appear in the player device list (e.g. Sonos),
-                # so we need to check the active player device as well.
-                if (scActiveDevice is not None):
-                    if (scActiveDevice.Name == scDevice.Name) or (scActiveDevice.Id == scDevice.Id):
-                        _logsi.LogVerbose("Spotify Connect device %s is now the active player device; device found within %f seconds of Connect" % (scDevice.Title, loopTotalDelay))
-                        scDevice = scActiveDevice
-                        break
-
-                # was the device name added to the player device list?
-                # note that we already refreshed dynamic devices above, so no need to do it again.
-                scPlayerDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetPlayerDevice(scDevice.Name, refresh=False)
-                if (scPlayerDevice is not None):
-                    _logsi.LogVerbose("Spotify Connect device %s is now in the available device list; device found (by Name) within %f seconds of Connect" % (scDevice.Title, loopTotalDelay))
-                    scDevice = scPlayerDevice
-                    break
-                        
-                # was the device id added to the player device list?
-                # note that we already refreshed dynamic devices above, so no need to do it again.
-                scPlayerDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetPlayerDevice(scDevice.Id, refresh=False)
-                if (scPlayerDevice is not None):
-                    _logsi.LogVerbose("Spotify Connect device %s is now in the available device list; device found (by Id) within %f seconds of Connect" % (scDevice.Title, loopTotalDelay))
-                    scDevice = scPlayerDevice
-                    break
-                        
-                # only check so many times before we give up;
-                # we will keep checking until we find the device, or we exceed the verifyTimeout value.
-                if (loopTotalDelay > verifyTimeout):
-                    _logsi.LogWarning("Verification timeout waiting for Spotify Connect device %s to be added to the player device list or become the active device; device not found within %f seconds of Connect" % (scDevice.Title, verifyTimeout))
-                    break
+            scDevice = self._WaitForActiveDevice(scDevice, verifyTimeout)
 
             # return the device instance.
             return scDevice
@@ -11485,6 +11297,96 @@ class SpotifyClient:
         
             # trace.
             _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
+
+
+    def _WaitForActiveDevice(
+        self,
+        scDevice:SpotifyConnectDevice,
+        verifyTimeout:float=5.0,
+        raiseExceptionOnTimeout:bool=False,
+        ) -> bool:
+        """
+        Waits for the device to enter the Spotify Web API player device list, or
+        to become the active device.  
+
+        Args:
+            scDevice (SpotifyConnectDevice):
+                A resolved SpotifyConnectDevice object.
+            verifyTimeout (float):
+                Maximum time to wait (in seconds) for the device to become active in the Spotify
+                Connect device list.  This value is only used if a Connect command has to be
+                issued to activate the device.
+                Default is 5; value range is 0 - 10.
+            delay (float):
+                Time delay (in seconds) to wait AFTER issuing any command to the device.  
+                This delay will give the spotify zeroconf api time to process the change before 
+                another command is issued.  
+                Default is 0.25; value range is 0 - 10.
+            raiseExceptionOnTimeout (bool):
+                True to raise an exception if the verifyTimeout period was reached; otherwise, False.
+                
+        Returns:
+            A `SpotifyConnectDevice` object,if one could be resolved.
+            otherwise, a null value with the understanding that subsequent operations will probably 
+            fail since it's not in the Spotify Connect device list.  
+                
+        Raises:
+            SpotifyApiError: 
+                If the method fails for any other reason.
+
+        Sonos devices are famous for not showing up in the device list, but DO 
+        appear as the active (restricted) device in player state!  
+        
+        Note that if using Spotify Desktop Player authentication token, the device will not appear 
+        as the active device until AFTER the transfer playback endpoint has been called!
+        """
+        loopTotalDelay:float = 0
+        LOOP_DELAY:float = 0.350
+        while True:
+                        
+            # wait just a bit between available device list queries.
+            _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % LOOP_DELAY)
+            time.sleep(LOOP_DELAY)
+            loopTotalDelay = loopTotalDelay + LOOP_DELAY
+
+            # refresh the player device list, and return the active device.
+            scActiveDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.RefreshDynamicDevices()
+
+            # is the device the active player device?
+            # sometimes restricted devices will not appear in the player device list (e.g. Sonos),
+            # so we need to check the active player device as well.
+            if (scActiveDevice is not None):
+                if (scActiveDevice.Name == scDevice.Name) or (scActiveDevice.Id == scDevice.Id):
+                    _logsi.LogVerbose("Spotify Connect device %s is now the active player device; device found within %f seconds of Connect" % (scDevice.Title, loopTotalDelay))
+                    scDevice = scActiveDevice
+                    break
+
+            # was the device id added to the player device list?
+            # note that we already refreshed dynamic devices above, so no need to do it again.
+            scPlayerDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetPlayerDevice(scDevice.Id, refresh=False)
+            if (scPlayerDevice is not None):
+                _logsi.LogVerbose("Spotify Connect device %s is now in the available device list; device found (by Id) within %f seconds of Connect" % (scDevice.Title, loopTotalDelay))
+                scDevice = scPlayerDevice
+                break
+                        
+            # was the device name added to the player device list?
+            # note that we already refreshed dynamic devices above, so no need to do it again.
+            scPlayerDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetPlayerDevice(scDevice.Name, refresh=False)
+            if (scPlayerDevice is not None):
+                _logsi.LogVerbose("Spotify Connect device %s is now in the available device list; device found (by Name) within %f seconds of Connect" % (scDevice.Title, loopTotalDelay))
+                scDevice = scPlayerDevice
+                break
+                        
+            # only check so many times before we give up;
+            # we will keep checking until we find the device, or we exceed the verifyTimeout value.
+            if (loopTotalDelay > verifyTimeout):
+                if raiseExceptionOnTimeout:
+                    raise TimeoutError()
+                _logsi.LogWarning("Verification timeout waiting for Spotify Connect device %s to be added to the player device list or become the active device; device not found within %f seconds of Connect" % (scDevice.Title, verifyTimeout))
+                break
+
+        # return the device instance.
+        return scDevice
 
 
     def GetSpotifyConnectDevices(
@@ -11729,10 +11631,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("trackId", trackId)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get audio feature information for a single track", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # if trackId not specified, then return currently playing track id value.
             if (trackId is None) or (len(trackId.strip()) == 0):
                 uri = self.GetPlayerNowPlayingUri(SpotifyMediaTypes.TRACK.value)
@@ -11743,7 +11641,7 @@ class SpotifyClient:
 
             # execute spotify web api request.
             msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/audio-features/{id}'.format(id=trackId))
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
             self.MakeRequest('GET', msg)
 
             # process results.
@@ -11755,7 +11653,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20241127 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -12185,13 +12083,9 @@ class SpotifyClient:
                 'ids': ids
             }
 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # execute spotify web api request.
             msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/audio-features')
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
             msg.UrlParameters = urlParms
             self.MakeRequest('GET', msg)
 
@@ -12207,7 +12101,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20241127 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -12491,10 +12385,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("targetValence", targetValence)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get track recommendations for specified criteria", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # ensure market was either supplied or implied; default if neither.
             market = self._ValidateMarket(market)
 
@@ -12613,7 +12503,7 @@ class SpotifyClient:
                 
             # execute spotify web api request.
             msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/recommendations')
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
             msg.UrlParameters = urlParms
             self.MakeRequest('GET', msg)
 
@@ -12626,7 +12516,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20241127 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -12829,10 +12719,6 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("userId", userId)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get public profile information about a Spotify user", apiMethodParms)
                 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
-
             # execute spotify web api request.
             msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/users/{id}'.format(id=userId))
             msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
@@ -12847,7 +12733,7 @@ class SpotifyClient:
 
         except SpotifyApiError: raise  # pass handled exceptions on thru
         except SpotifyWebApiError as ex: 
-            if (ex.Status == 404) and (accessTokenHeaderValue is None):
+            if (ex.Status == 404):
                 raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_DEPRECATED_ENDPOINT_20260211 % apiMethodName)
             raise  # pass handled exceptions on thru
         except SpotifyWebApiAuthenticationError: raise  # pass handled exceptions on thru
@@ -13532,13 +13418,9 @@ class SpotifyClient:
             # resolve the device object from the device id.
             scDevice:SpotifyConnectDevice = self._ResolveDeviceObject(deviceId, False)
 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue(scDevice)
-
             # is this an active Sonos device?
             # Sonos device can still be active, even if there is no active device in Spotify playstate.
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            if (scDevice is not None) and (scDevice.IsSonos):
 
                 _logsi.LogVerbose("Issuing command to Sonos device %s: PAUSE" % (scDevice.Title))
                 sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
@@ -13557,7 +13439,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/pause')
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.UrlParameters = urlParms
                 self.MakeRequest('PUT', msg)
             
@@ -13604,7 +13486,7 @@ class SpotifyClient:
         Args:
             contextUri (str):
                 Spotify URI (or URL) of the context to play.  
-                Valid contexts are albums, artists & playlists.  
+                Valid contexts are: album, artist, audiobook, playlist, show.  
                 Example: `spotify:album:6vc9OTcyd3hyzabCmsdnwE`.   
                 Example: `https://open.spotify.com/playlist/4ufyQwaLq1MR49KvGRCNAo`.   
             offsetUri (str):
@@ -13733,12 +13615,8 @@ class SpotifyClient:
                 offsetPosition = 0
                 offsetUri = None
 
-            # resolve the device object from the device idl activate if it's dormant.
-            scDevice = self._ResolveDeviceObject(deviceId, True)
-
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue(scDevice)
+            # resolve the device object from the device id; activate if it's dormant.
+            scDevice = self._ResolveDeviceObject(deviceId, activateDevice=True)
 
             # did caller request to play the most current podcast show episode?
             if (playShowLatestEpisode == True):
@@ -13774,17 +13652,46 @@ class SpotifyClient:
                         # trace.
                         _logsi.LogVerbose("playShowLatestEpisode=True was specified; could not determine if show was an audiobook or podcast")
                         # ignore exceptions, and just play the context.
-            
-            # is this an active Sonos device?
-            # Sonos device can still be active, even if there is no active device in Spotify playstate.
-            # if spotify web player credentials are NOT configured, then we will transfer control to the
-            # Sonos device local queue for playback; otherwise, we will just call the Spotify Web API
-            # endpoint below with the elevated authorization access token to start playback under the
-            # control of Spotify Connect. 
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+
+            # is Spotify Desktop Player authentication token defined?
+            if (scDevice is not None) and (self._HasSpotifyDesktopPlayerAuthToken):
 
                 # trace.
-                _logsi.LogVerbose("Context will be played on Sonos local queue for device: %s" % (scDevice.Title))
+                _logsi.LogVerbose("Context will be played via Spotify Connect State API for device: %s" % (scDevice.Title))
+
+                # try to start playback on the device via the Spotify Connect State API; 
+                # if successful, the device can then be controlled via the standard Spotify Apps
+                # as well as via the Spotify Web API.
+
+                try:
+
+                    # try playing media via the Spotify Connect State API.
+                    self._SpotifyConnectStateAPI.PlayerPlayContext(
+                        scDevice.Id, 
+                        contextUri=contextUri,
+                        offsetUri=offsetUri, 
+                        offsetPosition=offsetPosition, 
+                        positionMS=positionMS, 
+                        shuffle=shuffle)
+
+                    # Spotify Connect State API was ok; return to caller.
+                    return
+
+                except Exception as ex:
+
+                    # ignore exceptions - play media via Spotify Web API.
+                    pass
+          
+            # is this an active Sonos device?
+            # Sonos device can still be active, even if there is no active device in Spotify playstate.
+            if (scDevice is not None) and (scDevice.IsSonos):
+
+                # trace.
+                _logsi.LogVerbose("Context will be played via Sonos Local Queue for device: %s" % (scDevice.Title))
+
+                # if the Spotify Connect State API fails, then we will try to start playback on the Sonos
+                # device Local Queue; the device cannot be controlled via the standard Spotify Apps since it 
+                # is under control of the Sonos Local Queue, but the SoCo API can be used to control the device.
 
                 # get the Sonos Controller player instance.
                 sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
@@ -13793,7 +13700,7 @@ class SpotifyClient:
                 # if we don't, then the device may play existing Spotify Connect content for
                 # a few seconds before the queue starts.
                 try:
-                    _logsi.LogVerbose("Pausing play on Sonos device \"%s\" before loading Local Queue" % (scDevice.Title))
+                    _logsi.LogVerbose("Pausing play on Sonos device %s before loading Local Queue" % (scDevice.Title))
                     sonosPlayer.pause()
                 except:
                     # ignore exceptions, since this is a convenience call to pause the player.
@@ -13814,8 +13721,7 @@ class SpotifyClient:
                 # and add them to the queue.    
                 if (contextUri.find(':artist:') > -1):
                     artistId:str = contextUri.replace('spotify:artist:','')
-                    #includeGroups:str = 'album,single,appears_on,compilation'
-                    includeGroups:str = 'album'
+                    includeGroups:str = 'album' # could expand to: 'album,single,appears_on,compilation'
                     _logsi.LogVerbose("Getting ALL albums for artist id: %s" % (artistId))
                     pageObj:AlbumPageSimplified = self.GetArtistAlbums(artistId, includeGroups, limitTotal=75)
                     contextUri:list = []
@@ -13840,160 +13746,173 @@ class SpotifyClient:
                     _logsi.LogVerbose("Shuffle enabled; randomizing list of track uri's to play")
                     random.shuffle(arrUris)
 
-                # clear the Sonos local queue.
-                _logsi.LogVerbose("Issuing command to Sonos device \"%s\": CLEAR_QUEUE" % (scDevice.Name))
-                sonosPlayer.clear_queue()
+                    # clear the Sonos local queue.
+                    _logsi.LogVerbose("Issuing command to Sonos device \"%s\": CLEAR_QUEUE" % (scDevice.Name))
+                    sonosPlayer.clear_queue()
 
-                # add all context items to the Sonos local queue.
-                sharelink = ShareLinkPlugin(sonosPlayer)
-                for idx in range(0, len(arrUris)):
+                    # add all context items to the Sonos local queue.
+                    sharelink = ShareLinkPlugin(sonosPlayer)
+                    for idx in range(0, len(arrUris)):
 
-                    # add context to the Sonos local queue.
-                    uri = arrUris[idx].strip()
-                    _logsi.LogVerbose("Issuing command to Sonos device \"%s\": ADD_SHARE_LINK_TO_QUEUE (uri=%s)" % (scDevice.Name, uri))
-                    sharelink.add_share_link_to_queue(uri)
+                        # add context to the Sonos local queue.
+                        uri = arrUris[idx].strip()
+                        _logsi.LogVerbose("Issuing command to Sonos device \"%s\": ADD_SHARE_LINK_TO_QUEUE (uri=%s)" % (scDevice.Name, uri))
+                        sharelink.add_share_link_to_queue(uri)
 
-                    # if this is the first item added, then start play of the queue as
-                    # it may take awhile to load the rest of the items.
-                    if (idx == 0):
+                        # if this is the first item added, then start play of the queue as
+                        # it may take awhile to load the rest of the items.
+                        if (idx == 0):
 
-                        # start playing the Sonos local queue.
-                        _logsi.LogVerbose("Issuing command to Sonos device \"%s\": PLAY_FROM_QUEUE (index=%s)" % (scDevice.Name, offsetPosition))
-                        sonosPlayer.play_from_queue(index=offsetPosition)
+                            # start playing the Sonos local queue.
+                            _logsi.LogVerbose("Issuing command to Sonos device \"%s\": PLAY_FROM_QUEUE (index=%s)" % (scDevice.Name, offsetPosition))
+                            sonosPlayer.play_from_queue(index=offsetPosition)
                 
-                        # was a track seek position specified?
-                        if (positionMS > 0):
+                            # was a track seek position specified?
+                            if (positionMS > 0):
 
-                            # seek to the position in the track.
-                            sonosPosition:str = mediaPositionHMS_fromSeconds(positionMS / 1000)  # convert from milliseconds to Sonos H:MM:SS format
-                            _logsi.LogVerbose("Issuing command to Sonos device \"%s\": SEEK (position=%s)" % (scDevice.Name, sonosPosition))
-                            sonosPlayer.seek(position=sonosPosition)
+                                # seek to the position in the track.
+                                sonosPosition:str = mediaPositionHMS_fromSeconds(positionMS / 1000)  # convert from milliseconds to Sonos H:MM:SS format
+                                _logsi.LogVerbose("Issuing command to Sonos device \"%s\": SEEK (position=%s)" % (scDevice.Name, sonosPosition))
+                                sonosPlayer.seek(position=sonosPosition)
                 
-                            # give Sonos Controller time to process the change.
-                            if delay > 0:
-                                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE_SONOS % delay)
-                                time.sleep(delay)
+                                # give Sonos Controller time to process the change.
+                                if delay > 0:
+                                    _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE_SONOS % delay)
+                                    time.sleep(delay)
 
-                # set desired shuffle mode (if specified).
-                if (shuffle is not None):
+                    # set desired shuffle mode (if specified).
+                    if (shuffle is not None):
 
-                    # give Sonos Controller time to process the change.
-                    if delay > 0:
-                        _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE_SONOS % delay)
-                        time.sleep(delay)
+                        # give Sonos Controller time to process the change.
+                        if delay > 0:
+                            _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE_SONOS % delay)
+                            time.sleep(delay)
 
-                    # set shuffle mode.
-                    # note that we already did this before loading the Sonos local queue.
-                    # we do it again, as the `add_share_link_to_queue` method seems to cause
-                    # the shuffle mode to change in some instances (a SoCo API bug maybe?).
-                    self.PlayerSetShuffleMode(shuffle, scDevice, delay)
+                        # set shuffle mode.
+                        # note that we already did this before loading the Sonos local queue.
+                        # we do it again, as the `add_share_link_to_queue` method seems to cause
+                        # the shuffle mode to change in some instances (a SoCo API bug maybe?).
+                        self.PlayerSetShuffleMode(shuffle, scDevice, delay)
 
-            else:
+                # Sonos device processing complete; nothing left to do.
+                return
 
-                # was the deviceId resolved? 
-                # if not, then raise an exception as the Spotify Web API request will fail anyway.
-                self._CheckForDeviceNotFound(scDevice, deviceId)
+            # try to start playback on the device using the Spotify Web API.
+            # if successful, the device can then be controlled via the standard Spotify Apps
+            # as well as via the Spotify Web API.
 
-                # trace.
-                _logsi.LogVerbose("Context will be played on the Spotify Connect device via Spotify Web API")
+            # was the deviceId resolved? 
+            # if not, then raise an exception as the Spotify Web API request will fail anyway.
+            self._CheckForDeviceNotFound(scDevice, deviceId)
 
-                # get uri parts.
-                uriType:str = self.GetTypeFromUri(contextUri)
-                uriId:str = self.GetIdFromUri(contextUri)
+            # trace.
+            _logsi.LogVerbose("Context will be played via Spotify Web API for device: %s" % (scDevice.Title))
 
-                # get current player state.
-                playerState:PlayerPlayState = self.GetPlayerPlaybackState(additionalTypes=SpotifyMediaTypes.EPISODE.value)
+            # get uri parts.
+            uriType:str = self.GetTypeFromUri(contextUri)
+            uriId:str = self.GetIdFromUri(contextUri)
 
-                # if shuffle was specified, then we will enable / disable player shuffle state PRIOR to starting play.
-                # if shuffle is None, then the current shuffle mode is not changed.
-                # we only want to set shuffle state if the specified device is in the device list and not restricted, as
-                # trying to set shuffle state for restricted devices fail with `Restriction violated` error.
-                if (shuffle is not None):
-                    if (scDevice.IsInDeviceList) and (not scDevice.IsRestricted) and (playerState.Context):
-                        if (shuffle != playerState.IsShuffleEnabled):
-                            self.PlayerSetShuffleMode(shuffle, scDevice, delay)
-                            playerState.IsShuffleEnabled = shuffle    # force shuffles to match
+            # get current player state.
+            playerState:PlayerPlayState = self.GetPlayerPlaybackState(additionalTypes=SpotifyMediaTypes.EPISODE.value)
 
-                # is shuffle enabled? and is this a Spotify URI value (e.g. `spotify:type:id`)?
-                if (shuffle or playerState.IsShuffleEnabled) and (self.IsSpotifyUri(contextUri)):
+            # if shuffle was specified, then we will enable / disable player shuffle state PRIOR to starting play.
+            # if shuffle is None, then the current shuffle mode is not changed.
+            # we only want to set shuffle state if the specified device is in the device list and not restricted, as
+            # trying to set shuffle state for restricted devices fail with `Restriction violated` error.
+            if (shuffle is not None):
+                if (scDevice.IsInDeviceList) and (not scDevice.IsRestricted) and (playerState.Context):
+                    if (shuffle != playerState.IsShuffleEnabled):
+                        self.PlayerSetShuffleMode(shuffle, scDevice, delay)
+                        playerState.IsShuffleEnabled = shuffle    # force shuffles to match
 
-                    uriItems:PageObject = None
+            # is shuffle enabled? and is this a Spotify URI value (e.g. `spotify:type:id`)?
+            if (shuffle or playerState.IsShuffleEnabled) and (self.IsSpotifyUri(contextUri)):
 
-                    # wrap this in a try, as errors will be returned if context contains
-                    # spotify algorithmic data (e.g. Made For You, Daily Mix n, etc).
-                    try:
+                uriItems:PageObject = None
 
-                        # trace.
-                        _logsi.LogVerbose("Shuffle is enabled; getting context item count (50 max)")
+                # wrap this in a try, as errors will be returned if context contains
+                # spotify algorithmic data (e.g. Made For You, Daily Mix n, etc).
+                try:
 
-                        # get number of items in the context, up to 50 max.
-                        # we limit it to 50 to keep it fast, as some context lists are quite large!
-                        # note that playlist type is the only type we can limit the fields to be returned.
-                        if (uriType == SpotifyMediaTypes.PLAYLIST.value):
-                            uriItems = self.GetPlaylistItems(uriId, limitTotal=50, fields="items(track(name))")
-                        elif (uriType == SpotifyMediaTypes.ALBUM.value):
-                            uriItems = self.GetAlbumTracks(uriId, limitTotal=50)
+                    # trace.
+                    _logsi.LogVerbose("Shuffle is enabled; getting context item count (50 max)")
 
-                    except Exception as ex:
+                    # get number of items in the context, up to 50 max.
+                    # we limit it to 50 to keep it fast, as some context lists are quite large!
+                    # note that playlist type is the only type we can limit the fields to be returned.
+                    if (uriType == SpotifyMediaTypes.PLAYLIST.value):
+                        uriItems = self.GetPlaylistItems(uriId, limitTotal=50, fields="items(track(name))")
+                    elif (uriType == SpotifyMediaTypes.ALBUM.value):
+                        uriItems = self.GetAlbumTracks(uriId, limitTotal=50)
 
-                        # ignore exceptions.
-                        # trace.
-                        _logsi.LogVerbose("Could not get first 50 (max) items in context: %s" % str(ex))
+                except Exception as ex:
+
+                    # ignore exceptions.
+                    # trace.
+                    _logsi.LogVerbose("Could not get first 50 (max) items in context: %s" % str(ex))
                         
-                    # set random offset position based on how many context items there are
-                    # if context items were obtained (0 to 50 max).
-                    if (uriItems is not None) and (uriItems.ItemsCount > 0):
-                        offsetPosition = random.randint(0, uriItems.ItemsCount - 1)
-                        _logsi.LogVerbose("Shuffle is enabled; setting random offsetPosition to %s" % str(offsetPosition))
+                # set random offset position based on how many context items there are
+                # if context items were obtained (0 to 50 max).
+                if (uriItems is not None) and (uriItems.ItemsCount > 0):
+                    offsetPosition = random.randint(0, uriItems.ItemsCount - 1)
+                    _logsi.LogVerbose("Shuffle is enabled; setting random offsetPosition to %s" % str(offsetPosition))
 
-                # offset cannot be specified for artist context type, otherwise the following error
-                # is returneed: `400 - Bad Request can't have offset for context type: ARTIST`.
-                if (uriType == SpotifyMediaTypes.ARTIST.value):
-                    if (offsetUri is not None) or (offsetPosition > 0):
-                        _logsi.LogVerbose("Context uri type is artist; ignoring offsetPosition and offsetUri values")
-                        offsetPosition = 0
-                        offsetUri = None
+            # offset cannot be specified for artist context type, otherwise the following error
+            # is returned: `400 - Bad Request can't have offset for context type: ARTIST`.
+            if (uriType == SpotifyMediaTypes.ARTIST.value):
+                if (offsetUri is not None) or (offsetPosition > 0):
+                    _logsi.LogVerbose("Context uri type is artist; ignoring offsetPosition and offsetUri values")
+                    offsetPosition = 0
+                    offsetUri = None
 
-                # build spotify web api request parameters.
-                reqData:dict = \
-                {
-                    'context_uri': contextUri,
-                }
+            # Spotify Web API cannot play track or episode context uri's - the following error
+            # is returned: `400 - Bad Request Non supported context uri`.
+            # to avoid that error, we will call the `PlayerMediaPlayTracks` method instead.
+            if (uriType in [SpotifyMediaTypes.TRACK.value, SpotifyMediaTypes.EPISODE.value]):
+                _logsi.LogVerbose("Non-context uri type value of \"%s\" was detected; item will be played via PlayerMediaPlayTracks" % uriType)
+                self.PlayerMediaPlayTracks(contextUri, positionMS, scDevice, delay, resolveDeviceId, shuffle)
+                return
 
-                if (positionMS is not None) and (positionMS > 0):
-                    reqData['position_ms'] = positionMS
+            # build spotify web api request parameters.
+            reqData:dict = \
+            {
+                'context_uri': contextUri,
+            }
 
-                # offset should only be applied if it's not zero / a uri is specified; otherwise,
-                # it will not shuffle correctly if shuffle is enabled.
-                if offsetUri is not None:
-                    reqData['offset'] = { 'uri': offsetUri }
-                elif (offsetPosition > 0):
-                    reqData['offset'] = { 'position': offsetPosition }
+            if (positionMS is not None) and (positionMS > 0):
+                reqData['position_ms'] = positionMS
 
-                # formulate url parms; will manually add them since we are adding json body as well.
-                urlParms:str = ''
-                if (scDevice is not None):
-                    urlParms = '?device_id=%s' % (scDevice.DeviceIdActivated or scDevice.Id)
+            # offset should only be applied if it's not zero / a uri is specified; otherwise,
+            # it will not shuffle correctly if shuffle is enabled.
+            if offsetUri is not None:
+                reqData['offset'] = { 'uri': offsetUri }
+            elif (offsetPosition > 0):
+                reqData['offset'] = { 'position': offsetPosition }
 
-                # execute spotify web api request.
-                msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/play{url_parms}'.format(url_parms=urlParms))
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
-                msg.RequestJson = reqData
-                self.MakeRequest('PUT', msg)
+            # formulate url parms; will manually add them since we are adding json body as well.
+            urlParms:str = ''
+            if (scDevice is not None):
+                urlParms = '?device_id=%s' % (scDevice.DeviceIdActivated or scDevice.Id)
+
+            # execute spotify web api request.
+            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/play{url_parms}'.format(url_parms=urlParms))
+            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
+            msg.RequestJson = reqData
+            self.MakeRequest('PUT', msg)
             
-                # give spotify web api time to process the change.
-                if delay > 0:
-                    _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
-                    time.sleep(delay)
+            # give spotify web api time to process the change.
+            if delay > 0:
+                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
+                time.sleep(delay)
 
-                # set desired shuffle mode (if specified, and not set prior to play).
-                # this is necessary for some players, as starting play sometimes resets shuffle mode
-                # and it needs to be restored after play starts (e.g. SpotifyConnect AddOn).
-                # if shuffle argument not specified, then use initial playstate shuffle mode (if one exists).
-                if (shuffle is not None):
-                    self.PlayerSetShuffleMode(shuffle, scDevice, delay)
-                elif (not playerState.IsEmpty):
-                    self.PlayerSetShuffleMode(playerState.IsShuffleEnabled, scDevice, delay)
+            # set desired shuffle mode (if specified, and not set prior to play).
+            # this is necessary for some players, as starting play sometimes resets shuffle mode
+            # and it needs to be restored after play starts (e.g. SpotifyConnect AddOn).
+            # if shuffle argument not specified, then use initial playstate shuffle mode (if one exists).
+            if (shuffle is not None):
+                self.PlayerSetShuffleMode(shuffle, scDevice, delay)
+            elif (not playerState.IsEmpty):
+                self.PlayerSetShuffleMode(playerState.IsShuffleEnabled, scDevice, delay)
 
             # process results.
             # no results to process - this is pass or fail.
@@ -14164,7 +14083,7 @@ class SpotifyClient:
         This method requires the `user-modify-playback-state` scope.
 
         Args:
-            uris (str):
+            uris (str|list[str]):
                 A list of Spotify track URIs to play; can be track or episode URIs.  
                 Example: [`spotify:track:6zd8T1PBe9JFHmuVnurdRp` ,`spotify:track:1kWUud3vY5ij5r62zxpTRy`].  
                 It can also be specified as a comma-delimited string.  
@@ -14246,23 +14165,56 @@ class SpotifyClient:
                 for idx in range(0, len(arrUris)):
                     arrUris[idx] = arrUris[idx].strip()
 
+            # if shuffle enabled, then randomize the track uri's.
+            # Spotify api's do not do a very good job of shuffling!
+            if (shuffle):
+                random.shuffle(arrUris)
+
             # resolve the device object from the device id; activate if it's dormant.
             scDevice = self._ResolveDeviceObject(deviceId, True)
 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue(scDevice)
+            # is Spotify Desktop Player authentication token defined?
+            if (scDevice is not None) and (self._HasSpotifyDesktopPlayerAuthToken):
+
+                # trace.
+                _logsi.LogVerbose("Tracks will be played via Spotify Connect State API for device: %s" % (scDevice.Title))
+
+                # try to start playback on the device via the Spotify Connect State API; 
+                # if successful, the device can then be controlled via the standard Spotify Apps
+                # as well as via the Spotify Web API.
+
+                try:
+
+                    # try playing media via the Spotify Connect State API.
+                    self._SpotifyConnectStateAPI.PlayerPlayTracks(
+                        scDevice.Id, 
+                        uris=arrUris, 
+                        positionMS=positionMS, 
+                        offsetPosition=None,
+                        shuffle=shuffle)
+
+                    # Spotify Connect State API was ok; return to caller.
+                    return
+
+                except Exception as ex:
+
+                    # ignore exceptions - play media via Spotify Web API.
+                    pass
 
             # is this an active Sonos device?
             # Sonos device can still be active, even if there is no active device in Spotify playstate.
-            # if spotify web player credentials are NOT configured, then we will transfer control to the
-            # Sonos device local queue for playback; otherwise, we will just call the Spotify Web API
-            # endpoint below with the elevated authorization access token to start playback under the
-            # control of Spotify Connect. 
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            if (scDevice is not None) and (scDevice.IsSonos):
+
+                # start playback on the Sonos device Local Queue; the device cannot be controlled via the 
+                # standard Spotify Apps since it is under control of the Sonos Local Queue, but the SoCo API 
+                # can be used to control the device.
 
                 # trace.
-                _logsi.LogVerbose("Tracks will be played on Sonos local queue for device: %s" % (scDevice.Title))
+                _logsi.LogVerbose("Tracks will be played via Sonos Local Queue for device: %s" % (scDevice.Title))
+
+                # if the Spotify Connect State API fails, then we will try to start playback on the Sonos
+                # device Local Queue; the device cannot be controlled via the standard Spotify Apps since it 
+                # is under control of the Sonos Local Queue, but the SoCo API can be used to control the device.
 
                 # get the Sonos Controller player instance.
                 sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
@@ -14271,7 +14223,7 @@ class SpotifyClient:
                 # if we don't, then the device may play existing Spotify Connect content for
                 # a few seconds before the queue starts.
                 try:
-                    _logsi.LogVerbose("Pausing play on Sonos device \"%s\" before loading Local Queue" % (scDevice.Title))
+                    _logsi.LogVerbose("Pausing play on Sonos device %s before loading Local Queue" % (scDevice.Title))
                     sonosPlayer.pause()
                 except:
                     # ignore exceptions, since this is a convenience call to pause the player.
@@ -14340,68 +14292,73 @@ class SpotifyClient:
                     # the shuffle mode to change in some instances (a SoCo API bug maybe?).
                     self.PlayerSetShuffleMode(shuffle, scDevice, delay)
 
-            else:
+                # Sonos device processing complete; nothing left to do.
+                return
 
-                # was the deviceId resolved? 
-                # if not, then raise an exception as the Spotify Web API request will fail anyway.
-                self._CheckForDeviceNotFound(scDevice, deviceId)
+            # try to start playback on the device using the Spotify Web API.
+            # if successful, the device can then be controlled via the standard Spotify Apps
+            # as well as via the Spotify Web API.
 
-                # trace.
-                _logsi.LogVerbose("Tracks will be played on the Spotify Connect device via Spotify Web API")
+            # was the deviceId resolved? 
+            # if not, then raise an exception as the Spotify Web API request will fail anyway.
+            self._CheckForDeviceNotFound(scDevice, deviceId)
 
-                # get current player state.
-                playerState:PlayerPlayState = self.GetPlayerPlaybackState(additionalTypes=SpotifyMediaTypes.EPISODE.value)
+            # trace.
+            _logsi.LogVerbose("Tracks will be played via Spotify Web API for device: %s" % (scDevice.Title))
 
-                # if shuffle was specified, then we will enable / disable player shuffle state PRIOR to starting play.
-                # if shuffle is None, then the current shuffle mode is not changed.
-                # we only want to set shuffle state if the specified device is in the device list and not restricted, as
-                # trying to set shuffle state for restricted devices fail with `Restriction violated` error.
-                if (shuffle is not None):
-                    if (scDevice.IsInDeviceList) and (not scDevice.IsRestricted) and (playerState.Context):
-                        if (shuffle != playerState.IsShuffleEnabled):
-                            self.PlayerSetShuffleMode(shuffle, scDevice, delay)
-                            playerState.IsShuffleEnabled = shuffle    # force shuffles to match
+            # get current player state.
+            playerState:PlayerPlayState = self.GetPlayerPlaybackState(additionalTypes=SpotifyMediaTypes.EPISODE.value)
 
-                # if shuffle enabled, then randomize the track uri's.
-                if (shuffle or playerState.IsShuffleEnabled):
-                    _logsi.LogVerbose("Shuffle enabled; randomizing list of track uri's to play")
-                    random.shuffle(arrUris)
+            # if shuffle was specified, then we will enable / disable player shuffle state PRIOR to starting play.
+            # if shuffle is None, then the current shuffle mode is not changed.
+            # we only want to set shuffle state if the specified device is in the device list and not restricted, as
+            # trying to set shuffle state for restricted devices fail with `Restriction violated` error.
+            if (shuffle is not None):
+                if (scDevice.IsInDeviceList) and (not scDevice.IsRestricted) and (playerState.Context):
+                    if (shuffle != playerState.IsShuffleEnabled):
+                        self.PlayerSetShuffleMode(shuffle, scDevice, delay)
+                        playerState.IsShuffleEnabled = shuffle    # force shuffles to match
 
-                # build spotify web api request parameters.
-                reqData:dict = \
-                {
-                    'position_ms': positionMS
-                }
-                if uris is not None:
-                    reqData['uris'] = arrUris
+            # if shuffle enabled, then randomize the track uri's.
+            if (shuffle or playerState.IsShuffleEnabled):
+                _logsi.LogVerbose("Shuffle enabled; randomizing list of track uri's to play")
+                random.shuffle(arrUris)
 
-                # formulate url parms; will manually add them since we are adding json body as well.
-                urlParms:str = ''
-                if (scDevice is not None):
-                    urlParms = '?device_id=%s' % (scDevice.DeviceIdActivated or scDevice.Id)
+            # build spotify web api request parameters.
+            reqData:dict = \
+            {
+                'position_ms': positionMS
+            }
+            if uris is not None:
+                reqData['uris'] = arrUris
 
-                # execute spotify web api request.
-                msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/play{url_parms}'.format(url_parms=urlParms))
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
-                msg.RequestJson = reqData
-                self.MakeRequest('PUT', msg)
+            # formulate url parms; will manually add them since we are adding json body as well.
+            urlParms:str = ''
+            if (scDevice is not None):
+                urlParms = '?device_id=%s' % (scDevice.DeviceIdActivated or scDevice.Id)
+
+            # execute spotify web api request.
+            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/play{url_parms}'.format(url_parms=urlParms))
+            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
+            msg.RequestJson = reqData
+            self.MakeRequest('PUT', msg)
             
-                # give spotify web api time to process the change.
-                if delay > 0:
-                    _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
-                    time.sleep(delay)
+            # give spotify web api time to process the change.
+            if delay > 0:
+                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
+                time.sleep(delay)
                 
-                # set desired shuffle mode (if specified, and not set prior to play).
-                # this is necessary for some players, as starting play sometimes resets shuffle mode
-                # and it needs to be restored after play starts (e.g. SpotifyConnect AddOn).
-                # if shuffle argument not specified, then use initial playstate shuffle mode (if one exists).
-                # NOTE - track play does not support shuffle mode set; left the following commented for possible future use.
-                if (shuffle is not None):
-                    #self.PlayerSetShuffleMode(shuffle, scDevice, delay)
-                    pass
-                elif (not playerState.IsEmpty):
-                    #self.PlayerSetShuffleMode(playerState.IsShuffleEnabled, scDevice, delay)
-                    pass
+            # set desired shuffle mode (if specified, and not set prior to play).
+            # this is necessary for some players, as starting play sometimes resets shuffle mode
+            # and it needs to be restored after play starts (e.g. SpotifyConnect AddOn).
+            # if shuffle argument not specified, then use initial playstate shuffle mode (if one exists).
+            # NOTE - track play does not support shuffle mode set; left the following commented for possible future use.
+            if (shuffle is not None):
+                #self.PlayerSetShuffleMode(shuffle, scDevice, delay)
+                pass
+            elif (not playerState.IsEmpty):
+                #self.PlayerSetShuffleMode(playerState.IsShuffleEnabled, scDevice, delay)
+                pass
 
             # process results.
             # no results to process - this is pass or fail.
@@ -14482,13 +14439,9 @@ class SpotifyClient:
             # we activate the device here, as it may have been paused for a long time.
             scDevice:SpotifyConnectDevice = self._ResolveDeviceObject(deviceId, True)
 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue(scDevice)
-
             # is this an active Sonos device?
             # Sonos device can still be active, even if there is no active device in Spotify playstate.
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            if (scDevice is not None) and (scDevice.IsSonos):
 
                 _logsi.LogVerbose("Issuing command to Sonos device %s: PLAY (RESUME)" % (scDevice.Title))
                 sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
@@ -14507,7 +14460,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/play')
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.UrlParameters = urlParms
                 self.MakeRequest('PUT', msg)
             
@@ -14643,13 +14596,9 @@ class SpotifyClient:
                         newPositionMS = 0
                     positionMS = newPositionMS
 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue(scDevice)
-
             # is this an active Sonos device?
             # Sonos device can still be active, even if there is no active device in Spotify playstate.
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            if (scDevice is not None) and (scDevice.IsSonos):
 
                 sonosPosition:str = mediaPositionHMS_fromSeconds(positionMS / 1000)    # convert from milliseconds to Sonos H:MM:SS format
                 _logsi.LogVerbose("Issuing command to Sonos device %s: SEEK (sonosPosition=%s)" % (scDevice.Title, sonosPosition))
@@ -14672,7 +14621,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/seek')
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.UrlParameters = urlParms
                 self.MakeRequest('PUT', msg)
             
@@ -14759,13 +14708,9 @@ class SpotifyClient:
             # resolve the device object from the device id.
             scDevice:SpotifyConnectDevice = self._ResolveDeviceObject(deviceId, False)
 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue(scDevice)
-
             # is this an active Sonos device?
             # Sonos device can still be active, even if there is no active device in Spotify playstate.
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            if (scDevice is not None) and (scDevice.IsSonos):
 
                 _logsi.LogVerbose("Issuing command to Sonos device %s: NEXT" % (scDevice.Title))
                 sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
@@ -14784,7 +14729,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/next')
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.UrlParameters = urlParms
                 self.MakeRequest('POST', msg)
             
@@ -14871,13 +14816,9 @@ class SpotifyClient:
             # resolve the device object from the device id.
             scDevice:SpotifyConnectDevice = self._ResolveDeviceObject(deviceId, False)
 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue(scDevice)
-
             # is this an active Sonos device?
             # Sonos device can still be active, even if there is no active device in Spotify playstate.
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            if (scDevice is not None) and (scDevice.IsSonos):
 
                 _logsi.LogVerbose("Issuing command to Sonos device %s: PREVIOUS" % (scDevice.Title))
                 sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
@@ -14896,7 +14837,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/previous')
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.UrlParameters = urlParms
                 self.MakeRequest('POST', msg)
             
@@ -14991,13 +14932,9 @@ class SpotifyClient:
             # resolve the device object from the device id.
             scDevice:SpotifyConnectDevice = self._ResolveDeviceObject(deviceId, False)
 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue(scDevice)
-
             # is this an active Sonos device?
             # Sonos device can still be active, even if there is no active device in Spotify playstate.
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            if (scDevice is not None) and (scDevice.IsSonos):
 
                 # get current Spotify Connect player state.
                 playerState = self.GetPlayerPlaybackStateSonos(scDevice)
@@ -15036,7 +14973,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/repeat')
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.UrlParameters = urlParms
                 self.MakeRequest('PUT', msg)
             
@@ -15130,13 +15067,9 @@ class SpotifyClient:
             # resolve the device object from the device id.
             scDevice:SpotifyConnectDevice = self._ResolveDeviceObject(deviceId, False)
 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue(scDevice)
-
             # is this an active Sonos device?
             # Sonos device can still be active, even if there is no active device in Spotify playstate.
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            if (scDevice is not None) and (scDevice.IsSonos):
 
                 # get current Spotify Connect player state.
                 playerState = self.GetPlayerPlaybackStateSonos(scDevice)
@@ -15181,7 +15114,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/shuffle')
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.UrlParameters = urlParms
                 self.MakeRequest('PUT', msg)
             
@@ -15274,13 +15207,9 @@ class SpotifyClient:
             # resolve the device object from the device id.
             scDevice:SpotifyConnectDevice = self._ResolveDeviceObject(deviceId, False)
 
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue(scDevice)
-
             # is this an active Sonos device?
             # Sonos device can still be active, even if there is no active device in Spotify playstate.
-            if (scDevice is not None) and (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            if (scDevice is not None) and (scDevice.IsSonos):
 
                 _logsi.LogVerbose("Issuing command to Sonos device %s: VOLUME = %s" % (scDevice.Title, volumePercent))
                 sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
@@ -15302,7 +15231,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player/volume')
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.UrlParameters = urlParms
                 self.MakeRequest('PUT', msg)
             
@@ -15452,22 +15381,18 @@ class SpotifyClient:
 
             # resolve the device object from the device id; activate if it's dormant.
             # for transfer playback, we will always activate the device.
-            scDevice = self._ResolveDeviceObject(deviceId, True)
+            scDevice = self._ResolveDeviceObject(deviceId, activateDevice=True)
 
             # was the deviceId resolved? 
             # if not, then raise an exception as the Spotify Web API request will fail anyway.
             self._CheckForDeviceNotFound(scDevice, deviceId)
-
-            # are spotify web player credentials configured? if so, then we will use them to create
-            # an elevated authorization access token for the Spotify Web API endpoint call.
-            accessTokenHeaderValue:str = self._GetSpotifyWebPlayerTokenHeaderValue()
 
             # is this a Sonos device? 
             # if so, then control was automatically transferred by activating the device.
             # note that the Spotify Web API cannot stop nor start play on the device either, 
             # as it's considered a restricted device and the Spotify Web API cannot control it!
             # all requests to control the device will be made via the Sonos Controller API.
-            if (scDevice.IsSonos) and (accessTokenHeaderValue is None):
+            if (scDevice.IsSonos):
 
                 # get Sonos Controller instance for the device.
                 sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scDevice)
@@ -15505,7 +15430,7 @@ class SpotifyClient:
 
             # do we have a currently active player?
             scActiveDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetActiveDevice(refresh=False)
-            if (scActiveDevice is None) and (accessTokenHeaderValue is None):
+            if (scActiveDevice is None):
 
                 # no - at this point nothing is playing, so we will try to start playing something
                 # to avoid the `Restriction Violated` error.  this will automatically transfer
@@ -15570,7 +15495,7 @@ class SpotifyClient:
 
                 # execute spotify web api request.
                 msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/me/player')
-                msg.RequestHeaders[self.AuthToken.HeaderKey] = accessTokenHeaderValue or self.AuthToken.HeaderValue
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
                 msg.RequestJson = reqData
                 self.MakeRequest('PUT', msg)
             
@@ -19030,7 +18955,7 @@ class SpotifyClient:
             # trace.
             _logsi.LogVerbose('Retrieving Spotify user basic details for UserProfile object')
 
-            # if this is the spotify desktop application client id, then we don't want to 
+            # if this is the Spotify Desktop Application client id, then we don't want to 
             # try and use it with the Spotify Web API as it's only good for activating
             # Google Chromecast devices.  
             # As of 2025/12/15, a "429 - API rate limit exceeded" error will be returned if we
@@ -19045,7 +18970,7 @@ class SpotifyClient:
                 userProfile:UserProfile = UserProfile()
                 userProfile.Id = profileId
                 userProfile.DisplayName = SPOTIFY_DESKTOP_APP_CLIENT_DISPLAY_NAME % profileId
-                userProfile.Product = "premium"
+                userProfile.Product = SPOTIFY_PRODUCT_PREMIUM
                 userProfile.Type = "user"
                 self._UserProfile = userProfile
 

@@ -650,218 +650,11 @@ class ZeroconfConnect:
                 # have not figured out how the Spotify Soloist initial session is created.
                 raise SpotifyWebApiError(404, "Spotify Soloist initial session has not been created for loginId \"%s\"; use an authorized Spotify App to connect to Soloist for this loginId first" % (loginId), apiMethodName, "Soloist Initial Session Not Created", _logsi)
 
-                # # trace.
-                # _logsi.LogVerbose("TEST TODO REMOVEME Spotify Connect token type is '%s' - using Spotify Desktop Client OAuth2 token to connect: '%s' (ip=%s)" % (info.TokenType, info.RemoteName, self._HostIpAddress))
-
-                # # validations.
-                # if (loginId is None) or (not isinstance(loginId,str)):
-                #     raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectLoginId"), logsi=_logsi)
-                # if (username is None) or (not isinstance(username,str)):
-                #     raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectUsername"), logsi=_logsi)
-                # if (password is None) or (not isinstance(password,str)):
-                #     raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectPassword"), logsi=_logsi)
-
-                # # create credentials and builder objects.
-                # #credentials:Credentials = Credentials(username, password, AuthenticationTypes.USER_PASS)
-                # #credentials:Credentials = Credentials(loginId, password, AuthenticationTypes.SPOTIFY_TOKEN)
-                # #builder = BlobBuilder(credentials, info.DeviceId, info.PublicKey)
-                # credentials:Credentials = Credentials(username, password, AuthenticationTypes.USER_PASS)
-                # builder = BlobBuilder(credentials, info.DeviceId, info.PublicKey)
-
-                # # set defaults used by token type "authorization_code".
-                # # - set the clientKey value to null, as it is not used to encrypt / decrypt anything.
-                # # - include origin device information in the addUser request.
-                # # - set the tokenType to what is returned from the getInfo response.
-                # clientKey = ''
-                # includeOriginDeviceInfo = True
-                # tokenType = 'auth_token'
-                # #tokenType = 'authorization_code'
-
-                # # get authorization_code access token.
-                # blob:str = self._GetSpotifyConnectAuthorizationCodeToken(info, loginId=loginId)
-
-                # The following Soloist log errors are generated for this auth method if tokenType='authorization_code' is passed.
-                # 20:38:55.755 I [f:379] getAuthInfo: success
-                # 20:38:55.755 I [f:302] zeroconf: received getInfo
-                # 20:39:12.703 I [f:186] zeroconf: received addUser
-                # 20:39:12.703 E [f:233] zeroconf: invalid addUser arguments
-
-                # The following Soloist log errors are generated for this auth method if tokenType='auth_token' is passed.
-                # 20:42:32.994 I [f:379] getAuthInfo: success
-                # 20:42:32.994 I [f:302] zeroconf: received getInfo
-                # 20:42:59.754 I [f:379] getAuthInfo: success
-                # 20:42:59.754 I [f:302] zeroconf: received getInfo
-                # 20:43:04.163 I [f:263] High request latency: https://spclient.wg.spotify.com/gabo-receiver-service took 250 ms
-                # 20:43:04.643 I [f:186] zeroconf: received addUser
-                # 20:43:04.643 I [f:280] loginAuthToken
-                # 20:43:04.643 I [f:273] SpeakerAuth: Login state changed: LOGGED_OUT -> LOGGING_IN
-                # 20:43:04.643 I [f:53 ] Creating session via Connect
-                # 20:43:04.643 E [f:78 ] Session creation via Connect failed, error: session_invalid_connect_auth_token
-                # 20:43:04.643 E [f:813] Connect session creation failed: session_invalid_connect_auth_token
-                # 20:43:04.643 I [f:273] SpeakerAuth: Login state changed: LOGGING_IN -> LOGGED_OUT
-
-            #     # create credentials and builder objects.
-            #     credentials:Credentials = Credentials(loginId, password, AuthenticationTypes.SPOTIFY_TOKEN)
-            #     #credentials:Credentials = Credentials(username, password, AuthenticationTypes.SPOTIFY_TOKEN)
-            #     builder = BlobBuilder(credentials, info.DeviceId, info.PublicKey)
-
-            #     # set defaults used by Soloist client.
-            #     # - clientKey not required.
-            #     # - include origin device information in the addUser request.
-            #     # - use tokenType of "auth_token".
-            #     clientKey = ''
-            #     includeOriginDeviceInfo = True
-            #     tokenType = 'auth_token'
-
-            #     # get access token.
-            #     blob:str = self._GetSpotifyConnectAccessToken(info, loginId=loginId)
-
-            # ==================================================================================================================================
-
-            #     # create credentials and builder objects.
-            #     librespot_username = credentials.get('username','')
-            #     librespot_password = b64str_to_bytes(credentials.get('auth_data',''))
-            #     credentials:Credentials = Credentials(librespot_username, librespot_password, AuthenticationTypes.STORED_SPOTIFY_CREDENTIALS)
-            #     builder = BlobBuilder(credentials, info.DeviceId, info.PublicKey)
-
-            #     # set defaults used by this token type:
-            #     # - clientKey should be the getInfo response PublicKey (base64 encoded).
-            #     # - include origin device information in the addUser request.
-            #     # - tokenType should be set to '' (not used by librespot).
-            #     clientKey:str = ''
-            #     includeOriginDeviceInfo = True
-            #     tokenType = 'auth_token'
-            
-            #     # formulate the blob.
-            #     blob = builder.build()
-
-                # The following Soloist log info is generated by a successful connection from an authorized Spotify App:
-                # 20:30:15.371 I [f:379] getAuthInfo: success
-                # 20:30:15.371 I [f:302] zeroconf: received getInfo
-                # 20:30:18.700 I [f:379] getAuthInfo: success
-                # 20:30:18.700 I [f:302] zeroconf: received getInfo
-                # 20:30:18.939 I [f:186] zeroconf: received addUser
-                # 20:30:18.939 I [f:280] loginAuthToken
-                # 20:30:18.939 I [f:273] SpeakerAuth: Login state changed: LOGGED_OUT -> LOGGING_IN
-                # 20:30:18.939 I [f:53 ] Creating session via Connect
-                # 20:30:19.275 I [f:263] High request latency: https://accounts.spotify.com/api took 185 ms
-                # 20:30:19.275 I [f:218] Auth code grant token exchange succeeded
-                # 20:30:19.277 I [f:72 ] Session created via Connect, session: [session:31l77y2al5lnn7mxfrmd4bpfhqke]
-                # 20:30:19.278 I [f:808] Connect session created successfully, received AuthenticatedSession
-                
-            # left the following code in for now - still trying to work out how to create the
-            # initial Soloist session if one has not been established yet.
-
-            # # special processing for Spotify Soloist client:
-            # elif (infoModelDisplayName in ["soloist"]):
-
-            #     # trace.
-            #     _logsi.LogVerbose("Spotify Connect token type is '%s' - using soloist authorization credentials to connect: '%s' (ip=%s)" % (info.TokenType, info.RemoteName, self._HostIpAddress))
-
-            #     # validations.
-            #     # note that userid and password are not needed by soloist, as both of those
-            #     # are contained in the soloist credentials object.  we only need the loginId
-            #     # value for the credentials lookup.
-            #     if (loginId is None) or (not isinstance(loginId,str)):
-            #         raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectLoginId"), logsi=_logsi)
-
-            #     # we will use credentials from a librespot credentials.json file.
-            #     # this requires that the user copy the "credentials.json" file from the 
-            #     # librespot cache location (e.g. "/home/user/.cache/spotifyd/credentials.json", etc)
-            #     # and place it in the same folder as the token storage file with a new name
-            #     # of "SpotifyWebApiPython_librespot_credentials.json".
-                
-            #     # get credentials from librespot credentials file.
-            #     credentials:dict = self._LoadLibrespotCredentials(loginId)
-                
-            #     # create credentials and builder objects.
-            #     librespot_username = credentials.get('username','')
-            #     librespot_password = b64str_to_bytes(credentials.get('auth_data',''))
-            #     credentials:Credentials = Credentials(librespot_username, librespot_password, AuthenticationTypes.STORED_SPOTIFY_CREDENTIALS)
-            #     builder = BlobBuilder(credentials, info.DeviceId, info.PublicKey)
-
-            #     # set defaults used by this token type:
-            #     # - clientKey should be the getInfo response PublicKey (base64 encoded).
-            #     # - include origin device information in the addUser request.
-            #     # - tokenType should be set to '' (not used by librespot).
-            #     clientKey:str = ''
-            #     includeOriginDeviceInfo = True
-            #     tokenType = 'auth_token'
-            
-            #     # formulate the blob.
-            #     blob = builder.build()
-
-                # The following Soloist log errors are generated for this auth method if an authorized Spotify App 
-                # has not yet connected to the Soloist instance.
-                # The above code passes pre-configured LIBRESPOT credentials to the Spotify Connect zeroconf process.
-                # Note that playback transfer is successful if an authorized Spotify App HAS connected to 
-                # the Soloist instance, as the device is in the Spotify Web API device list (dynamic device); in 
-                # this instance, the `_ConnectAddUser` method is not even called!
-                # 20:18:17.491 I [f:379] getAuthInfo: success
-                # 20:18:17.491 I [f:302] zeroconf: received getInfo
-                # 20:18:44.731 I [f:379] getAuthInfo: success
-                # 20:18:44.731 I [f:302] zeroconf: received getInfo
-                # 20:18:47.458 I [f:186] zeroconf: received addUser
-                # 20:18:47.458 I [f:280] loginAuthToken
-                # 20:18:47.459 I [f:273] SpeakerAuth: Login state changed: LOGGED_OUT -> LOGGING_IN
-                # 20:18:47.459 I [f:53 ] Creating session via Connect
-                # 20:18:47.459 E [f:78 ] Session creation via Connect failed, error: session_invalid_connect_auth_token
-                # 20:18:47.459 E [f:813] Connect session creation failed: session_invalid_connect_auth_token
-                # 20:18:47.459 I [f:273] SpeakerAuth: Login state changed: LOGGING_IN -> LOGGED_OUT
-
-            # # special processing for Spotify Soloist client:
-            # elif (infoModelDisplayName in ["soloist"]):
-
-            #     # trace.
-            #     _logsi.LogVerbose("Spotify Connect token type is '%s' - using Spotify Desktop Client OAuth2 token to connect to Soloist: '%s' (ip=%s)" % (info.TokenType, info.RemoteName, self._HostIpAddress))
-
-            #     # validations.
-            #     if (loginId is None) or (not isinstance(loginId,str)):
-            #         raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectLoginId"), logsi=_logsi)
-            #     if (username is None) or (not isinstance(username,str)):
-            #         raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectUsername"), logsi=_logsi)
-            #     if (password is None) or (not isinstance(password,str)):
-            #         raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectPassword"), logsi=_logsi)
-
-            #     # create credentials and builder objects.
-            #     credentials:Credentials = Credentials(loginId, password, AuthenticationTypes.SPOTIFY_TOKEN)
-            #     #credentials:Credentials = Credentials(username, password, AuthenticationTypes.SPOTIFY_TOKEN)
-            #     builder = BlobBuilder(credentials, info.DeviceId, info.PublicKey)
-
-            #     # set defaults used by Soloist client.
-            #     # - clientKey not required.
-            #     # - include origin device information in the addUser request.
-            #     # - use tokenType of "auth_token".
-            #     clientKey = ''
-            #     includeOriginDeviceInfo = True
-            #     tokenType = 'auth_token'
-
-            #     # get access token.
-            #     blob:str = self._GetSpotifyConnectAccessToken(info, loginId=loginId)
-
-                # The following Soloist log errors are generated for this auth method if an authorized Spotify App 
-                # has not yet connected to the Soloist instance.
-                # The above code passes pre-configured Spotify Desktop App credentials to the Spotify Connect zeroconf process.
-                # Note that playback transfer is successful if an authorized Spotify App HAS connected to 
-                # the Soloist instance, as the device is in the Spotify Web API device list (dynamic device); in 
-                # this instance, the `_ConnectAddUser` method is not even called!
-                # 20:14:33.640 I [f:379] getAuthInfo: success
-                # 20:14:33.640 I [f:302] zeroconf: received getInfo
-                # 20:14:36.579 I [f:186] zeroconf: received addUser
-                # 20:14:36.579 I [f:280] loginAuthToken
-                # 20:14:36.579 I [f:273] SpeakerAuth: Login state changed: LOGGED_OUT -> LOGGING_IN
-                # 20:14:36.579 I [f:53 ] Creating session via Connect
-                # 20:14:36.579 E [f:78 ] Session creation via Connect failed, error: session_invalid_connect_auth_token
-                # 20:14:36.579 E [f:813] Connect session creation failed: session_invalid_connect_auth_token
-                # 20:14:36.579 I [f:273] SpeakerAuth: Login state changed: LOGGING_IN -> LOGGED_OUT
-                # 20:14:36.579 W [f:552] login failed while API key is configured (action_id=1)
-                # 20:14:36.579 W [f:553] login failed: make sure --api-key is valid
-
             # special processing for tokenType "authorization_code":
             elif info.TokenType == 'authorization_code':
 
                 # trace.
-                _logsi.LogVerbose("Spotify Connect token type is '%s' - using Spotify Desktop Client OAuth2 token to connect: '%s' (ip=%s)" % (info.TokenType, info.RemoteName, self._HostIpAddress))
+                _logsi.LogVerbose("Spotify Connect token type is '%s' - using Spotify Desktop Player authentication token to connect: '%s' (ip=%s)" % (info.TokenType, info.RemoteName, self._HostIpAddress))
 
                 # validations.
                 if (loginId is None) or (not isinstance(loginId,str)):
@@ -890,7 +683,7 @@ class ZeroconfConnect:
             elif info.TokenType == 'accesstoken':
 
                 # trace.
-                _logsi.LogVerbose("Spotify Connect token type is '%s' - using Spotify Desktop Client OAuth2 token to connect: '%s' (ip=%s)" % (info.TokenType, info.RemoteName, self._HostIpAddress))
+                _logsi.LogVerbose("Spotify Connect token type is '%s' - using Spotify Desktop Player authentication token to connect: '%s' (ip=%s)" % (info.TokenType, info.RemoteName, self._HostIpAddress))
 
                 # validations.
                 if (loginId is None) or (not isinstance(loginId,str)):
@@ -913,7 +706,7 @@ class ZeroconfConnect:
                 tokenType = info.TokenType
 
                 # get access token.
-                blob:str = self._GetSpotifyConnectAccessToken(info, loginId=loginId)
+                blob:str = self._GetSpotifyDesktopPlayerAuthToken(info, loginId=loginId)
                 
             else:
                 
@@ -1009,7 +802,7 @@ class ZeroconfConnect:
             _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
 
 
-    def _GetSpotifyConnectAccessToken(
+    def _GetSpotifyDesktopPlayerAuthToken(
             self,    
             info:ZeroconfGetInfo,
             loginId:str,
@@ -1018,7 +811,7 @@ class ZeroconfConnect:
         Get the Spotify OAuth2 access token value.
         The resulting token will be used as the `blob` argument for the Spotify Connect Zeroconf `addUser` request.
         """
-        apiMethodName:str = '_GetSpotifyConnectAccessToken'
+        apiMethodName:str = '_GetSpotifyDesktopPlayerAuthToken'
         apiMethodParms:SIMethodParmListContext = None
         tracePrefix:str = 'SpotifyConnectAccessToken exchange'
 
@@ -1038,8 +831,8 @@ class ZeroconfConnect:
             apiMethodParms.AppendKeyValue("info.BrandDisplayName", info.BrandDisplayName)
             apiMethodParms.AppendKeyValue("info.ModelDisplayName", info.ModelDisplayName)
             apiMethodParms.AppendKeyValue("self.TokenAuthInBrowser", self.TokenAuthInBrowser)
-            _logsi.LogMethodParmList(SILevel.Verbose, "Preparing to generate a new access token for Spotify Connect device: '%s' (%s)" % (info.RemoteName, info.DeviceId), apiMethodParms)
-        
+            _logsi.LogMethodParmList(SILevel.Verbose, "Preparing to load Spotify Desktop Player authentication token for Spotify Connect device: '%s' (%s)" % (info.RemoteName, info.DeviceId), apiMethodParms)
+       
             # set variables for spotify access token generation.
             # the redirect uri variables were obtained via Fiddler trace using Spotify Desktop App to initiate Spotify Connect to device.
             redirectUriHost:str = '127.0.0.1'   
@@ -1054,7 +847,7 @@ class ZeroconfConnect:
             ]
                 
             # create oauth provider for spotify authentication code with pkce.
-            _logsi.LogVerbose('creating OAuth2 provider for Spotify Authentication Code with PKCE')
+            _logsi.LogVerbose('Creating OAuth2 provider for Spotify Authentication Code with PKCE')
             authClient:AuthClient = AuthClient(
                 authorizationType=authorizationType,
                 authorizationUrl=SPOTIFY_API_AUTHORIZE_URL,
@@ -1073,7 +866,7 @@ class ZeroconfConnect:
             # as this process is running on a server, there is no way for the user to respond to the
             # request (e.g. via browser nor command-line).
             isAuthorized = authClient.IsAuthorized
-            _logsi.LogVerbose('Checking OAuth2 authorization status: IsAuthorized=%s' % isAuthorized)
+            _logsi.LogVerbose('Checking Spotify Desktop Player authentication token status: IsAuthorized=%s' % isAuthorized)
 
             if (isAuthorized == False):
 
@@ -1084,7 +877,7 @@ class ZeroconfConnect:
                     # the user has up to 2 minutes to respond to the request by copying / pasting the 
                     # message / auth approval url from the system log into a browser window that is
                     # running on the local machine.
-                    _logsi.LogVerbose('Preparing to retrieve a new OAuth2 authorization access token')
+                    _logsi.LogVerbose('Preparing to retrieve a new Spotify Desktop Player authentication token')
                     authClient.AuthorizeWithServer(
                         host=redirectUriHost, 
                         port=redirectUriPort, 
@@ -1094,13 +887,28 @@ class ZeroconfConnect:
                     )
                 
                 else:
+
+                    # does the Spotify Desktop Player authentication token exist in the token cache file?
+                    hasToken:bool = AuthClient.HasTokenForKey(
+                        clientId=SPOTIFY_DESKTOP_APP_CLIENT_ID,
+                        tokenProviderId='SpotifyWebApiAuthCodePkce',
+                        tokenProfileId=loginId,
+                        tokenStorageDir=self.TokenStorageDir,
+                        tokenStorageFile=self.TokenStorageFile,
+                    )
+                    if (hasToken):
                 
-                    # user cannot approve the request - raise an exception.
-                    raise SpotifyZeroconfApiError(401, 'Spotify Desktop Client Application access token was not authorized', apiMethodName, 'Token Not Authorized', _logsi)
+                        # user cannot approve the request - raise an exception.
+                        raise SpotifyZeroconfApiError(401, 'Spotify Desktop Player authentication token was not authorized', apiMethodName, 'Token Not Authorized', _logsi)
+
+                    else:
                 
+                        # token does not exist in the token cache file!
+                        raise SpotifyZeroconfApiError(401, 'Spotify Desktop Player authentication token does not exist in the token cache file', apiMethodName, 'Token Does Not Exist', _logsi)
+
             else:
                 
-                _logsi.LogVerbose('OAuth2 authorization token has previously been authorized')
+                _logsi.LogVerbose('Spotify Desktop Player authentication token has previously been authorized')
 
             # process results.
             oauth2token:dict = authClient.Session.token
@@ -1111,14 +919,14 @@ class ZeroconfConnect:
 
                 # refresh the token.  
                 # this will also store the refreshed token to disk to be used later if required.
-                _logsi.LogVerbose('OAuth2 authorization token has expired, or is about to; token will be refreshed')
+                _logsi.LogVerbose('Spotify Desktop Player authentication token has expired, or is about to; token will be refreshed')
                 oauth2token:dict = authClient.RefreshToken()
                 authToken = SpotifyAuthToken(authClient.AuthorizationType, authClient.TokenProfileId, root=oauth2token)
                 _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT % apiMethodName, authToken, excludeNonPublic=True)
             
             else:
                 
-                _logsi.LogVerbose('OAuth2 authorization token has not expired')
+                _logsi.LogVerbose('Spotify Desktop Player authentication token has not expired')
 
             # get access token value.
             result = oauth2token.get("access_token", None)
@@ -1177,7 +985,7 @@ class ZeroconfConnect:
             ]
                 
             # create oauth provider for spotify authentication code with pkce.
-            _logsi.LogVerbose('creating OAuth2 provider for Spotify Authentication Code with PKCE')
+            _logsi.LogVerbose('Creating OAuth2 provider for Spotify Authentication Code with PKCE')
             authClient:AuthClient = AuthClient(
                 authorizationType=authorizationType,
                 authorizationUrl=SPOTIFY_API_AUTHORIZE_URL,
@@ -1196,7 +1004,7 @@ class ZeroconfConnect:
             # as this process is running on a server, there is no way for the user to respond to the
             # request (e.g. via browser nor command-line).
             isAuthorized = authClient.IsAuthorized
-            _logsi.LogVerbose('Checking OAuth2 authorization status: IsAuthorized=%s' % isAuthorized)
+            _logsi.LogVerbose('Checking Spotify Desktop Player authentication token status: IsAuthorized=%s' % isAuthorized)
 
             if (isAuthorized == False):
 
@@ -1207,7 +1015,7 @@ class ZeroconfConnect:
                     # the user has up to 2 minutes to respond to the request by copying / pasting the 
                     # message / auth approval url from the system log into a browser window that is
                     # running on the local machine.
-                    _logsi.LogVerbose('Preparing to retrieve a new OAuth2 authorization access token')
+                    _logsi.LogVerbose('Preparing to retrieve a new Spotify Desktop Player authentication token')
                     authClient.AuthorizeWithServer(
                         host=redirectUriHost, 
                         port=redirectUriPort, 
@@ -1218,12 +1026,27 @@ class ZeroconfConnect:
                 
                 else:
                 
-                    # user cannot approve the request - raise an exception.
-                    raise SpotifyZeroconfApiError(401, 'Spotify Desktop Client Application access token was not authorized', apiMethodName, 'Token Not Authorized', _logsi)
+                    # does the Spotify Desktop Player authentication token exist in the token cache file?
+                    hasToken:bool = AuthClient.HasTokenForKey(
+                        clientId=SPOTIFY_DESKTOP_APP_CLIENT_ID,
+                        tokenProviderId='SpotifyWebApiAuthCodePkce',
+                        tokenProfileId=loginId,
+                        tokenStorageDir=self.TokenStorageDir,
+                        tokenStorageFile=self.TokenStorageFile,
+                    )
+                    if (hasToken):
                 
+                        # user cannot approve the request - raise an exception.
+                        raise SpotifyZeroconfApiError(401, 'Spotify Desktop Player authentication token was not authorized', apiMethodName, 'Token Not Authorized', _logsi)
+
+                    else:
+                
+                        # token does not exist in the token cache file!
+                        raise SpotifyZeroconfApiError(401, 'Spotify Desktop Player authentication token does not exist in the token cache file', apiMethodName, 'Token Does Not Exist', _logsi)
+               
             else:
                 
-                _logsi.LogVerbose('OAuth2 authorization token has previously been authorized')
+                _logsi.LogVerbose('Spotify Desktop Player authentication token has previously been authorized')
 
             # process results.
             oauth2token:dict = authClient.Session.token
@@ -1234,14 +1057,14 @@ class ZeroconfConnect:
 
                 # refresh the token.  
                 # this will also store the refreshed token to disk to be used later if required.
-                _logsi.LogVerbose('OAuth2 authorization token has expired, or is about to; token will be refreshed')
+                _logsi.LogVerbose('Spotify Desktop Player authentication token has expired, or is about to; token will be refreshed')
                 oauth2token:dict = authClient.RefreshToken()
                 authToken = SpotifyAuthToken(authClient.AuthorizationType, authClient.TokenProfileId, root=oauth2token)
                 _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT % apiMethodName, authToken, excludeNonPublic=True)
             
             else:
                 
-                _logsi.LogVerbose('OAuth2 authorization token has not expired')
+                _logsi.LogVerbose('Spotify Desktop Player authentication token has not expired')
 
             # set spotify token request headers.
             tokHeaders:dict = {}

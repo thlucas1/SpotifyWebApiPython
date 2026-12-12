@@ -8,6 +8,16 @@ from .followers import Followers
 from .imageobject import ImageObject
 from .userprofilesimplified import UserProfileSimplified
 
+SPOTIFY_PRODUCT_PREMIUM:str = 'premium'       
+""" 
+Indicates Spotify user product value is set to Premium.
+"""
+
+UNKNOWN:str = 'unknown'
+""" 
+Indicates an unknown value.
+"""
+
 @export
 class UserProfile(UserProfileSimplified):
     """
@@ -40,24 +50,20 @@ class UserProfile(UserProfileSimplified):
         
         else:
 
-            self._Country = root.get('country', None)
-            self._EMail = root.get('email', None)
-            self._Product = root.get('product', None)
+            self._Country = root.get('country', UNKNOWN)
+            self._EMail = root.get('email', UNKNOWN)
+            self._Product = root.get('product', SPOTIFY_PRODUCT_PREMIUM)
 
             # process all collections and objects.
             item:dict = root.get('explicit_content',None)
             if item is not None:
                 self._ExplicitContent = ExplicitContent(root=item)
 
-        UNKNOWN:str = 'unknown'
-        
-        # post validations.
-        # this is done, as some authorization levels will not return some of these details;
-        # in this case, we will default the values to 'unknown'.
-        if self._EMail is None:
-            self._EMail = UNKNOWN
-        if self._Product is None:
-            self._Product = UNKNOWN
+        # if product is not set, then default to "premium".
+        # Due to Spotify changes in 2026 December, the product value is no 
+        # longer returned for some accounts; in this case, we will default to premium.
+        if (self._Product is None) or (str(self._Product).strip() == ""):
+            self._Product = SPOTIFY_PRODUCT_PREMIUM
 
 
     def __repr__(self) -> str:
@@ -130,9 +136,6 @@ class UserProfile(UserProfileSimplified):
         """ 
         Returns true if the user's Spotify subscription level is `free` or `open`;
         otherwise, False.
-        
-        This field is only valid when the current user has granted access to 
-        the `user-read-private` scope; otherwise, it is set to `unknown`.
         """
         return (self._Product == 'free') or (self._Product == 'opem')
 
@@ -142,11 +145,12 @@ class UserProfile(UserProfileSimplified):
         """ 
         Returns true if the user's Spotify subscription level is `premium`;
         otherwise, False.
-        
-        This field is only valid when the current user has granted access to 
-        the `user-read-private` scope; otherwise, it is set to `unknown`.
         """
-        return (self._Product == 'premium')
+        result = False
+        if (self._Product):
+            if (self._Product in [SPOTIFY_PRODUCT_PREMIUM, UNKNOWN, ""]):
+                result = True
+        return result
 
 
     @property
@@ -187,6 +191,8 @@ class UserProfile(UserProfileSimplified):
             'email': self._EMail,
             'explicitContent': explicitContent,
             'product': self._Product,
+            'is_product_premium': self.IsProductPremium,
+            'is_product_free': self.IsProductFree,
         }
         
         # combine base class results with these results.
@@ -205,4 +211,6 @@ class UserProfile(UserProfileSimplified):
         if self._EMail is not None: msg = '%s\n EMail="%s"' % (msg, str(self._EMail))
         #if self._ExplicitContent is not None: msg = '%s\n %s' % (msg, str(self._ExplicitContent))
         if self._Product is not None: msg = '%s\n Product="%s"' % (msg, str(self._Product))
+        msg = '%s\n IsProductPremium="%s"' % (msg, str(self.IsProductPremium))
+        msg = '%s\n IsProductFree="%s"' % (msg, str(self.IsProductFree))
         return msg 

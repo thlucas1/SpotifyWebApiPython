@@ -224,9 +224,9 @@ class SpotifyConnectZeroconfCastAppTask(threading.Thread):
             # trace.
             _logsi.LogObject(SILevel.Verbose, "%s - Chromecast device status: %s (castAppTask pre-launch)" % (self.name, self._CastDevice.cast_info.friendly_name), self._CastDevice.status)
 
-            # get spotify desktop authorization token.
-            _logsi.LogVerbose("%s - Retrieving Spotify Desktop authorization token for loginId \"%s\"" % (self.name, self.SpotifyClientInstance.SpotifyConnectLoginId), colorValue=SIColors.Gold)
-            tokenSP:SpotifyAuthToken = self._GetSpotifyDesktopAuthorizationToken(self.SpotifyClientInstance.SpotifyConnectLoginId)
+            # get Spotify Desktop Player authentication token.
+            _logsi.LogVerbose("%s - Retrieving Spotify Desktop Player authentication token for loginId \"%s\"" % (self.name, self.SpotifyClientInstance.SpotifyConnectLoginId), colorValue=SIColors.Gold)
+            tokenSP:SpotifyAuthToken = self._GetSpotifyDesktopPlayerAuthToken(self.SpotifyClientInstance.SpotifyConnectLoginId)
 
             # if token was not created, then an exception occured during the launch.
             # in this case, we can't do anything else.
@@ -241,7 +241,7 @@ class SpotifyConnectZeroconfCastAppTask(threading.Thread):
             _logsi.LogVerbose("%s - Registering handler for Cast Controller" % (self.name))
             self._CastDevice.register_handler(self._SpotifyConnectZeroconfCastController)
 
-            # launch spotify chromecast app on the device, passing it the spotify desktop player authorization token info.
+            # launch spotify chromecast app on the device, passing it the Spotify Desktop Player authorization token info.
             _logsi.LogVerbose("%s - Launching Spotify Chromecast App for loginId \"%s\"" % (self.name, self.SpotifyClientInstance.SpotifyConnectLoginId))
             self._SpotifyConnectZeroconfCastController.launch_app(10)
 
@@ -388,21 +388,21 @@ class SpotifyConnectZeroconfCastAppTask(threading.Thread):
 
 
 
-    def _GetSpotifyDesktopAuthorizationToken(
+    def _GetSpotifyDesktopPlayerAuthToken(
             self,    
             loginId:str,
             ) -> SpotifyAuthToken:
         """
-        Retrieve Spotify Desktop authorization access token from the token cache file.
+        Retrieve Spotify Desktop Player authentication token from the token cache file.
         The resulting token will be used to launch the Spotify cast app.
         """
-        apiMethodName:str = '_GetSpotifyDesktopAuthorizationToken'
+        apiMethodName:str = '_GetSpotifyDesktopPlayerAuthToken'
         
         try:
             
             # trace.
             _logsi.EnterMethod(SILevel.Debug, apiMethodName)
-            _logsi.LogVerbose("Retrieving Spotify Desktop authorization access token for Spotify LoginId: '%s'" % (loginId))
+            _logsi.LogVerbose("Retrieving Spotify Desktop Player authentication token for Spotify LoginId: '%s'" % (loginId))
 
             # Spotify Desktop App scopes requested for Spotify Connect (streaming only as of 2024/08/13)
             SPOTIFY_SCOPES:list = \
@@ -411,7 +411,7 @@ class SpotifyConnectZeroconfCastAppTask(threading.Thread):
             ]
                 
             # create oauth provider for spotify authentication code with pkce.
-            _logsi.LogVerbose('creating OAuth2 provider for Spotify Authentication Code with PKCE')
+            _logsi.LogVerbose('Creating OAuth2 provider for Spotify Authentication Code with PKCE')
             authClient:AuthClient = AuthClient(
                 authorizationType='Authorization Code PKCE',
                 authorizationUrl=SPOTIFY_API_AUTHORIZE_URL,
@@ -430,11 +430,11 @@ class SpotifyConnectZeroconfCastAppTask(threading.Thread):
             # as this process is running on a server, there is no way for the user to respond to the
             # request (e.g. via browser nor command-line).
             isAuthorized = authClient.IsAuthorized
-            _logsi.LogVerbose('Checking OAuth2 authorization status: IsAuthorized=%s' % isAuthorized)
+            _logsi.LogVerbose('Checking Spotify Desktop Player authentication token status: IsAuthorized=%s' % isAuthorized)
             if (isAuthorized == False):
-                raise Exception("Spotify Desktop Player authorization token was not found in the token cache file.")
+                raise Exception("Spotify Desktop Player authentication token was not found in the token cache file.")
             else:
-                _logsi.LogVerbose('OAuth2 authorization token has previously been authorized')
+                _logsi.LogVerbose('Spotify Desktop Player authentication token has previously been authorized')
 
             # process results.
             oauth2token:dict = authClient.Session.token
@@ -445,12 +445,12 @@ class SpotifyConnectZeroconfCastAppTask(threading.Thread):
 
                 # refresh the token.  
                 # this will also store the refreshed token to disk to be used later if required.
-                _logsi.LogVerbose('OAuth2 authorization token has expired, or is about to; token will be refreshed')
+                _logsi.LogVerbose('Spotify Desktop Player authentication token has expired, or is about to; token will be refreshed')
                 oauth2token:dict = authClient.RefreshToken()
                 authToken = SpotifyAuthToken(authClient.AuthorizationType, authClient.TokenProfileId, root=oauth2token)
                 _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT % apiMethodName, authToken, excludeNonPublic=True)
 
-                # for the spotify desktop application client id, we will add some arguments
+                # for the Spotify Desktop Application client id, we will add some arguments
                 # to the token to denote what user it's for.  These arguments were initially added
                 # by the AuthTokenGenerator.py script, but were dropped when the token was refreshed.
                 title:str = "%s [%s]" % (self._SpotifyClientInstance.UserProfile.DisplayName, self._SpotifyClientInstance.UserProfile.Product)
@@ -460,7 +460,7 @@ class SpotifyConnectZeroconfCastAppTask(threading.Thread):
             
             else:
                 
-                _logsi.LogVerbose('OAuth2 authorization token has not expired')
+                _logsi.LogVerbose('Spotify Desktop Player authentication token has not expired')
 
             # return spotify desktop token to caller.
             return authToken
