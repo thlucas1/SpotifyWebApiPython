@@ -50,7 +50,12 @@ class UserProfile(UserProfileSimplified):
         
         else:
 
-            self._Country = root.get('country', UNKNOWN)
+            # note - do not default `country` value to UNKNOWN, as the value is used 
+            # for any Spotify Web API calls that require a `market` parameter.
+            # also  note that newer Spotify developer accounts no longer return country,
+            # email, and product values in the get users current profile result!
+
+            self._Country = root.get('country', None) 
             self._EMail = root.get('email', UNKNOWN)
             self._Product = root.get('product', SPOTIFY_PRODUCT_PREMIUM)
 

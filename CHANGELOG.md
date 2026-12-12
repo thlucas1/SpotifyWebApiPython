@@ -6,6 +6,10 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.302 ] - 2026/12/12
+
+  * Updated `UserProfile` to set the `Country` property to null (instead of "unknown") if the Spotify Web API does not return a value for this attribute from the [Get Current Users Profile](https://developer.spotify.com/personal/documentation/web-api/reference/get-current-users-profile) response.  This was causing all calls to fail since the `Country` value is used for any call that requires a `market` parameter.
+
 ###### [ 1.0.301 ] - 2026/12/11
 
   * Added `SpotifyConnectStatePlayer` class that supports Spotify Connect devices via the Spotify internal "connect-state" API, which can be used for devices that the Spotify Web API marks as restricted (e.g. Sonos) so that playback is started as a real Spotify Connect session (visible and controllable from the Spotify apps).
