@@ -6,6 +6,10 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.303 ] - 2026/12/12
+
+  * Updated `SpotifyClient` to force re-activation via Spotify Connect State API for Amazon devices if the Spotify Desktop Player authorization token is defined; sometimes Amazon devices are listed in the Spotify Web API device list, but they have issues when transferring playback.
+
 ###### [ 1.0.302 ] - 2026/12/12
 
   * Updated `UserProfile` to set the `Country` property to null (instead of "unknown") if the Spotify Web API does not return a value for this attribute from the [Get Current Users Profile](https://developer.spotify.com/personal/documentation/web-api/reference/get-current-users-profile) response.  This was causing all calls to fail since the `Country` value is used for any call that requires a `market` parameter.

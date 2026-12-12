@@ -11047,8 +11047,15 @@ class SpotifyClient:
             # note that if another user is controlling the device, then it will not be in the 
             # active device list for the current user.
             if (scDevice.IsInDeviceList):
-                _logsi.LogVerbose("Spotify Connect device %s is already in the available device list; no need to re-activate" % (scDevice.Title))
-                return scDevice
+
+                if (scDevice.IsAmazonDevice) and (self._HasSpotifyDesktopPlayerAuthToken):
+                    # for Amazon devices, we will force re-activation via Spotify Connect State API below
+                    # if the Spotify Desktop Player authorization token is defined; sometimes Amazon devices 
+                    # are listed in the device list, but they have issues when transferring playback.
+                    pass
+                else:
+                    _logsi.LogVerbose("Spotify Connect device %s is already in the available device list; no need to re-activate" % (scDevice.Title))
+                    return scDevice
 
             # was device activation requested?  if not, then we are done.
             if (not activateDevice):
@@ -11142,19 +11149,21 @@ class SpotifyClient:
                             _logsi.LogVerbose("Pausing device via Spotify Connect State API for device: %s" % (scDevice.Title))
                             self._SpotifyConnectStateAPI.PlayerPause(scDevice.Id)
 
-                    except SpotifyApiError as ex:
+                    except SpotifyWebApiError as ex:
 
-                        # if it's a `COMMAND_FAILURE` response, then we will retry the command;
+                        # we will retry the command if http status was 410 or 404;
                         # anything else, give up on the activation and fall into the
                         # Spotify Connect Zeroconf activation process.
-                        if (ex.Message.find("COMMAND_FAILED - ") == -1):
-                            break
+                        # 410 - The requested resource existed but has been permanently removed.
+                        # 404 - Resource wasn't found, but it could be temporary.
+                        if (ex.Status not in [410,404]):
+                            break  # no retry
 
                     except Exception as ex:
 
                         # if unhandled exception, then give up on the activation and fall into the
                         # the Spotify Connect Zeroconf activation process.
-                        break
+                        break  # no retry
 
                     # get the currently active player device.
                     scActiveDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetActiveDevice(refresh=True)
@@ -11170,7 +11179,7 @@ class SpotifyClient:
                     # we will keep checking until we find the device, or we exceed the verifyTimeout value.
                     if (loopTotalDelay > verifyTimeout):
                         _logsi.LogWarning("Verification timeout waiting for Spotify Connect device %s to become the active device (via Connect State API); device not activated within %f seconds of Connect" % (scDevice.Title, verifyTimeout))
-                        break
+                        break  # no retry
 
                     # wait just a bit between active device queries.
                     _logsi.LogVerbose("Waiting %s seconds for Spotify Connect State API to register device %s to the available device list" % (LOOP_DELAY, scDevice.Title))
