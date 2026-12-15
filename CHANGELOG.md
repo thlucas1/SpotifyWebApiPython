@@ -6,6 +6,11 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.304 ] - 2026/12/14
+
+  * Updated documentation and version number for PR-11 changes: Fix Chromecast group leader failover stale IP handling.
+  * Added `SpotifyWebApiError.SpotifyReason` property; The Spotify `reason` value, if a response message contains one. The reason code is only supplied when HTTP status code is 429.  This will add the reason value (if returned) to the error message (e.g. `(reason: QUOTA_EXCEEDED)`.  This is the only way that Spotify indicates if the 429 status was due to a "too many requests in a short period or time", or if your developer account exceeded it's allowed quota limit.
+
 ###### [ 1.0.303 ] - 2026/12/12
 
   * Updated `SpotifyClient` to force re-activation via Spotify Connect State API for Amazon devices if the Spotify Desktop Player authorization token is defined; sometimes Amazon devices are listed in the Spotify Web API device list, but they have issues when transferring playback.

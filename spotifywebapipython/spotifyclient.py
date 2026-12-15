@@ -789,9 +789,11 @@ class SpotifyClient:
         CONST_ERROR_DESCRIPTION:str = 'error_description'
         CONST_MESSAGE:str = 'message'
         CONST_STATUS:str = 'status'
+        CONST_REASON:str = 'reason'
         
         errCode:str = None
         errMessage:str = None
+        errReason:str = None
         
         if responseData is None:
             
@@ -835,6 +837,8 @@ class SpotifyClient:
                         errCode = errObj[CONST_STATUS]
                     if CONST_MESSAGE in errObj:
                         errMessage = errObj[CONST_MESSAGE]
+                    if CONST_REASON in errObj:
+                        errReason = errObj[CONST_REASON]
                         
                     if errCode is None:
                         errCode = response.status
@@ -842,11 +846,15 @@ class SpotifyClient:
                     # if "retry-after" response header, then append the amount to the message.
                     if (retryAfterSeconds is not None):
                         errMessage += " (retry-after: %s seconds)" % retryAfterSeconds
+                    if (errReason is not None):
+                        errMessage += " (reason: %s)" % errReason
                         
                     if (not msg.IgnoreResponseErrors):
                         exObj = SpotifyWebApiError(errCode, errMessage, msg.MethodName, response.reason, _logsi)
                         if (retryAfterSeconds is not None):
                             exObj.RetryAfter = retryAfterSeconds
+                        if (errReason is not None):
+                            exObj.SpotifyReason = errReason
                         raise exObj
 
                 elif isinstance(errObj, str):
@@ -1459,11 +1467,12 @@ class SpotifyClient:
                     response = self._Manager.request(method, url, headers=msg.RequestHeaders)
 
                 # TEST TODO - simulate http response for testing purposes.
-                # _logsi.LogWarning("SpotifyClient MakeRequest forced HTTPResponse for testing!", colorValue=SIColors.Red)
+                # _logsi.LogWarning("*** TEST TODO - SpotifyClient MakeRequest forced HTTPResponse for testing!", colorValue=SIColors.Red)
                 # response = HTTPResponse(
                 #     status=429,
                 #     reason="Too Many Requests (TEST)",
                 #     body=b'{"error":{"status":429,"message":"API rate limit exceeded"}}',
+                #     #body=b'{"error":{"status":429,"message":"API rate limit exceeded","reason":"QUOTA_EXCEEDED"}}',
                 #     headers={
                 #         "Content-Type": "application/json",
                 #         "Retry-After": "41",
@@ -1472,11 +1481,11 @@ class SpotifyClient:
 
                 # TEST TODO - for testing retry logic.
                 # if (response.status_code == 200) and (loopTotalDelay <= 0.200):
-                #     _logsi.LogWarning("TEST TODO - Testing Spotify Web API 504 status (Gateway timeout) condition ...", colorValue=SIColors.Red)
+                #     _logsi.LogWarning("*** TEST TODO - Testing Spotify Web API 504 status (Gateway timeout) condition ...", colorValue=SIColors.Red)
                 #     response.status_code = 404
                 #     response.reason = "URL Not Found"
                 # if (response.status_code == 200) and (loopTotalDelay <= 0.200):
-                #     _logsi.LogWarning("TEST TODO - Testing Spotify Web API 504 status (Gateway timeout) condition ...", colorValue=SIColors.Red)
+                #     _logsi.LogWarning("*** TEST TODO - Testing Spotify Web API 504 status (Gateway timeout) condition ...", colorValue=SIColors.Red)
                 #     response.status_code = 504
                 #     response.reason = "Gateway Timeout"
 

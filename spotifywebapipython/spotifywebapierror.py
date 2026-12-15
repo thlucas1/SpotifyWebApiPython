@@ -40,6 +40,7 @@ class SpotifyWebApiError(Exception):
         self._MethodName:str = methodName
         self._Status:int = status
         self._RetryAfter:int = 0
+        self._SpotifyReason:str = None
 
         # trace.
         if logsi is not None:
@@ -117,6 +118,27 @@ class SpotifyWebApiError(Exception):
         if isinstance(value, int):
             if (value > 0):
                 self._RetryAfter = value
+
+
+    @property
+    def SpotifyReason(self) -> int:
+        """ 
+        The Spotify `reason` value, if a response message contains one.
+
+        This usually only happens when HTTP status code = 429.
+        
+        Example: `QUOTA_EXCEEDED`
+        """
+        return self._SpotifyReason
+
+    @SpotifyReason.setter
+    def SpotifyReason(self, value:int):
+        """ 
+        Sets the SpotifyReason property value.
+        """
+        if isinstance(value, int):
+            if (value > 0):
+                self._SpotifyReason = value
 
 
     def ToString(self) -> str:
