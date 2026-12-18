@@ -1,6 +1,8 @@
 # external package imports.
+from base64 import b64encode, b64decode
 import json
 import os.path
+import uuid
 import requests
 from requests.models import Response
 import time
@@ -27,7 +29,13 @@ from ..const import (
     TRACE_METHOD_RESULT,
     TRACE_MSG_DELAY_DEVICE,
 )
-from ..sautils import passwordMaskString
+from ..sautils import (
+    _PbBytes,
+    _PbDecode,
+    _PbString,
+    _PbVarint,
+    passwordMaskString
+)
 
 # get smartinspect logger reference; create a new session for this module name.
 from smartinspectpython.siauto import SIAuto, SILevel, SISession, SIMethodParmListContext, SIColors
@@ -118,6 +126,9 @@ class ZeroconfConnect:
         self._TokenAuthInBrowser:str = tokenAuthInBrowser
         self._UseSSL:bool = useSSL
         self._Version:str = version
+
+        # used for client token generation.
+        self._SpotifyConnectStateAPI = None
 
         # get uri used to access the Spotify Zeroconf API for the device.
         self._Uri:str = self.GetEndpointUri()
@@ -593,6 +604,8 @@ class ZeroconfConnect:
             # prepare values for parsing.
             infoBrandDisplayName:str = (info.BrandDisplayName or "").lower()
             infoModelDisplayName:str = (info.ModelDisplayName or "").lower()
+            versionOverride:str = None
+            loginIdOverride:str = None
 
             # set defaults used by most manufacturers - we will tailor these in the
             # logic below for specific manufacturers / devices as required.
@@ -744,10 +757,10 @@ class ZeroconfConnect:
             # set request parameters.
             reqData={
                 "action": "addUser",
-                "version": info.Version or self.Version,
+                "version": versionOverride or info.Version or self.Version,
                 "tokenType": tokenType,
                 "clientKey": clientKey,
-                "loginId": loginId or '',                                   # canonical login id (e.g. "31l77fd87g8h9j00k89f07jf87ge")
+                "loginId": loginIdOverride or loginId or '',                # canonical login id (e.g. "31l77fd87g8h9j00k89f07jf87ge")
                 "userName": credentials.username.decode('utf-8'),           # canonical user name (e.g. "31l77fd87g8h9j00k89f07jf87ge")
                 "blob": blob,
             }

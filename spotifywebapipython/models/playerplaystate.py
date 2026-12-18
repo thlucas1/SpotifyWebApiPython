@@ -450,8 +450,6 @@ class PlayerPlayState:
         if self._ItemType is not None: msg = '%s\n ItemType="%s"' % (msg, str(self._ItemType))
         if self._Device is not None: msg = '%s\n Device Name="%s"' % (msg, str(self._Device.Name))
         if self._DeviceMusicSource is not None: msg = '%s\n DeviceMusicSource="%s"' % (msg, str(self._DeviceMusicSource))
-        #if self._Context is not None: msg = '%s\n %s' % (msg, str(self._Context))
-        #if self._Item is not None: msg = '%s\n %s' % (msg, str(self._Item))
         msg = '%s\n IsEmpty="%s"' % (msg, str(self.IsEmpty))
         msg = '%s\n IsAdvertisement="%s"' % (msg, str(self.IsAdvertisement))
         msg = '%s\n IsDeviceState="%s"' % (msg, str(self.IsDeviceState))
@@ -464,4 +462,39 @@ class PlayerPlayState:
         if self._ShuffleState is not None: msg = '%s\n ShuffleState="%s"' % (msg, str(self._ShuffleState))
         if self._SmartShuffle is not None: msg = '%s\n SmartShuffle="%s"' % (msg, str(self._SmartShuffle))
         if self._Timestamp is not None: msg = '%s\n Timestamp="%s"' % (msg, str(self._Timestamp))
+
+        if self._Context is not None: 
+            msg = '%s\n Context="%s" (%s)' % (msg, str(self._Context._Type), str(self._Context._Uri))
+        else:
+            msg = '%s\n Context=info not available (artist, album, playlist, show, etc)' % msg
+
+        if (self._Item is not None):
+            msg = '%s %s' % (msg, self._Item.ToStringNowPlaying())
+        else:
+            msg = '%s\n Item=info not available (track, episode, etc)' % msg
+
         return msg 
+
+
+    def ToStringNowPlaying(self, includeTitle:bool=True) -> str:
+        """
+        Returns a displayable now playing string representation of the class.
+        
+        Args:
+            includeTitle (str):
+                True to include the now playing title prefix.
+        """
+        msg:str = ''
+        if includeTitle: 
+            msg = 'NowPlaying Info:'
+
+        if (self._Item is not None):
+            msg = '%s %s\n' % (msg, self._Item.ToStringNowPlaying())
+            if self._Context is not None: 
+                msg = '%s Context="%s" (%s)' % (msg, str(self._Context._Type), str(self._Context._Uri))
+            else:
+                msg = '%s Context not available' % msg
+        else:
+            msg = '%s Item not available' % msg
+
+        return msg

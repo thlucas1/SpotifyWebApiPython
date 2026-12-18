@@ -15,6 +15,10 @@ from spotifywebapipython.spotifyapimessage import SpotifyApiMessage
 from spotifywebapipython.spotifyauthtoken import SpotifyAuthToken
 from spotifywebapipython.spotifywebapierror import SpotifyWebApiError
 from spotifywebapipython.sautils import (
+    _PbBytes,
+    _PbDecode,
+    _PbString,
+    _PbVarint,
     validateDelay
 )
 from spotifywebapipython.const import (
@@ -376,16 +380,28 @@ class SpotifyConnectStateAPI:
             _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
 
 
-    def _GetClientToken(self) -> str:
+    def GetClientToken(
+        self,
+        reqBody:bytes=None,
+        ) -> str:
         """
         Returns a Spotify `client-token` value, requesting a new one if one has not been obtained
         yet or the cached one has expired.
+
+        Args:
+            reqBody (bytes):
+                Protobuf request body to pass to the client token request;
+                If null, a default request body will be built.
+
+        Raises:
+            SpotifyApiError:
+                If the request fails for any reason.
 
         The request / response bodies are protobuf messages, which are hand-encoded / decoded
         here to avoid a dependency on a protobuf package.  If Spotify responds with a challenge
         instead of a granted token, an exception is raised.
         """
-        apiMethodName:str = "_GetClientToken"
+        apiMethodName:str = "GetClientToken"
 
         with self._RLock:
 
@@ -402,20 +418,23 @@ class SpotifyConnectStateAPI:
                 # trace.
                 _logsi.LogVerbose("Requesting a new Spotify Connect State API client-token")
 
-                # ClientTokenRequest
-                #   1: request_type = 1 (REQUEST_CLIENT_DATA_REQUEST)
-                #   2: ClientDataRequest
-                #        1: client_version
-                #        2: client_id
-                #        3: ConnectivitySdkData
-                #             1: PlatformSpecificData
-                #                  3: NativeDesktopMacOSData { 1: system_version, 2: hw_model, 3: compiled_cpu_type }
-                #             2: device_id
-                macosData:bytes = _PbString(1, '24.1.0') + _PbString(2, 'MacBookPro18,3') + _PbString(3, 'arm64')
-                platformData:bytes = _PbBytes(3, macosData)
-                sdkData:bytes = _PbBytes(1, platformData) + _PbString(2, self._ClientDeviceId)
-                clientData:bytes = _PbString(1, SPOTIFY_CLIENTTOKEN_CLIENT_VERSION) + _PbString(2, SPOTIFY_DESKTOP_APP_CLIENT_ID) + _PbBytes(3, sdkData)
-                reqBody:bytes = _PbVarint(1, 1) + _PbBytes(2, clientData)
+                # if request body not specified, then we will build a default one.
+                if (reqBody is None):
+
+                    # ClientTokenRequest
+                    #   1: request_type = 1 (REQUEST_CLIENT_DATA_REQUEST)
+                    #   2: ClientDataRequest
+                    #        1: client_version
+                    #        2: client_id
+                    #        3: ConnectivitySdkData
+                    #             1: PlatformSpecificData
+                    #                  3: NativeDesktopMacOSData { 1: system_version, 2: hw_model, 3: compiled_cpu_type }
+                    #             2: device_id
+                    macosData:bytes = _PbString(1, '24.1.0') + _PbString(2, 'MacBookPro18,3') + _PbString(3, 'arm64')
+                    platformData:bytes = _PbBytes(3, macosData)
+                    sdkData:bytes = _PbBytes(1, platformData) + _PbString(2, self._ClientDeviceId)
+                    clientData:bytes = _PbString(1, SPOTIFY_CLIENTTOKEN_CLIENT_VERSION) + _PbString(2, SPOTIFY_DESKTOP_APP_CLIENT_ID) + _PbBytes(3, sdkData)
+                    reqBody:bytes = _PbVarint(1, 1) + _PbBytes(2, clientData)
 
                 # add request headers.
                 headers:dict = \
@@ -617,7 +636,7 @@ class SpotifyConnectStateAPI:
 
             # gather the tokens / host required for the request.
             accessToken:str = self._GetSpotifyDesktopPlayerAuthToken()
-            clientToken:str = self._GetClientToken()
+            clientToken:str = self.GetClientToken()
             host:str = self._GetSpClientHost()
                             
             # formulate the request url.
@@ -1283,71 +1302,3 @@ class SpotifyConnectStateAPI:
 
             # trace.
             _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
-
-
-# minimal protobuf wire-format helpers (only what is needed for the client-token request / response).
-def _PbEncodeVarint(value:int) -> bytes:
-    result:bytearray = bytearray()
-    while True:
-        b:int = value & 0x7F
-        value >>= 7
-        if value:
-            result.append(b | 0x80)
-        else:
-            result.append(b)
-            return bytes(result)
-
-
-def _PbVarint(fieldNumber:int, value:int) -> bytes:
-    return _PbEncodeVarint(fieldNumber << 3 | 0) + _PbEncodeVarint(value)
-
-
-def _PbBytes(fieldNumber:int, value:bytes) -> bytes:
-    return _PbEncodeVarint(fieldNumber << 3 | 2) + _PbEncodeVarint(len(value)) + value
-
-
-def _PbString(fieldNumber:int, value:str) -> bytes:
-    return _PbBytes(fieldNumber, value.encode('utf-8'))
-
-
-def _PbDecode(data:bytes) -> dict:
-    """
-    Decodes a protobuf message into a dictionary of field number to value (first occurrence of
-    each field wins).  Varints are returned as int, length-delimited fields as bytes.
-    """
-    result:dict = {}
-    pos:int = 0
-
-    def readVarint() -> int:
-        nonlocal pos
-        shift:int = 0
-        value:int = 0
-        while True:
-            b:int = data[pos]
-            pos += 1
-            value |= (b & 0x7F) << shift
-            if not (b & 0x80):
-                return value
-            shift += 7
-
-    while pos < len(data):
-        key:int = readVarint()
-        fieldNumber:int = key >> 3
-        wireType:int = key & 0x07
-        if wireType == 0:
-            value = readVarint()
-        elif wireType == 1:
-            value = data[pos:pos + 8]
-            pos += 8
-        elif wireType == 2:
-            length:int = readVarint()
-            value = data[pos:pos + length]
-            pos += length
-        elif wireType == 5:
-            value = data[pos:pos + 4]
-            pos += 4
-        else:
-            raise ValueError("Unsupported protobuf wire type %s" % wireType)
-        result.setdefault(fieldNumber, value)
-
-    return result

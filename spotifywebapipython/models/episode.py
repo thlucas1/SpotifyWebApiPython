@@ -82,3 +82,11 @@ class Episode(EpisodeSimplified):
         if self._Show is not None: msg = '%s\n Show Name="%s"' % (msg, str(self._Show.Name))
         return msg
 
+
+    def ToStringNowPlaying(self) -> str:
+        """
+        Returns a displayable now playing string representation of the class.
+        """
+        msg:str = super().ToStringNowPlaying()
+        if self._Show is not None: msg = '%s\n Show="%s" (%s)' % (msg, str(self._Show._Name), str(self._Show._Uri))
+        return msg

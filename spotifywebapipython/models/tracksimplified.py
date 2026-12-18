@@ -396,3 +396,16 @@ class TrackSimplified:
         #if self._Restrictions is not None: msg = '%s\n %s' % (msg, str(self._Restrictions))
         #if self._ExternalUrls is not None: msg = '%s\n %s' % (msg, str(self._ExternalUrls))
         return msg 
+
+
+    def ToStringNowPlaying(self) -> str:
+        """
+        Returns a displayable now playing string representation of the class.
+        """
+        msg:str = ''
+        if self._Name is not None: msg = '%s\n Track="%s" (%s)' % (msg, str(self._Name), str(self._Uri))
+        if self._Artists is not None: 
+            cnt:int = len(self._Artists)
+            if cnt > 0: 
+                msg = '%s\n Artist="%s" (%s)' % (msg, str(self._Artists[0].Name), str(self._Artists[0].Id))
+        return msg

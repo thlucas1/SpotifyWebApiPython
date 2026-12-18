@@ -221,6 +221,7 @@ class SpotifyClient:
         # initialize storage.
         self._AuthToken:SpotifyAuthToken = None
         self._AuthClient:AuthClient = None
+        self._CachedDataChapter:Chapter = None
         self._ConfigurationCache:dict = {}
         self._ConfigurationDataPath:str = None
         self._DefaultDeviceId:str = None
@@ -1111,6 +1112,7 @@ class SpotifyClient:
             # retrieve player last played info for the user from config data file.
             playerLastPlayedData:dict = self._LoadConfigurationData(f"{self._SpotifyConnectLoginId}/{CONFIG_DATA_KEY_PLAYERLASTPLAYEDINFO}", PlayerLastPlayedInfo())
             self._PlayerLastPlayedInfo = PlayerLastPlayedInfo.FromDictionary(playerLastPlayedData)
+            self._CachedDataChapter = None   # reset last played chapter info since we restarted.
 
             # create new Spotify Connect Directory instance.
             self._SpotifyConnectDirectory = SpotifyConnectDirectoryTask(self, self._ZeroconfClient, self._SpotifyConnectDiscoveryTimeout)
@@ -6609,6 +6611,7 @@ class SpotifyClient:
         chapterId:str=None, 
         market:str=None,
         ignoreResponseErrors:bool=False,
+        ignoreCachedData:bool=False,
         ) -> Chapter:
         """
         Get Spotify catalog information for a single audiobook chapter identified by its unique Spotify ID.
@@ -6632,6 +6635,9 @@ class SpotifyClient:
             ignoreResponseErrors (bool):
                 True to ignore any request response errors that occur; otherwise, an exception will be thrown
                 if a response error is detected (default).
+            ignoreCachedData (bool):
+                True to ignore the object cache and query Spotify Web API for current data;
+                otherwise, use the cached object IF the chapter id's match (default).
                 
         Returns:
             An `Chapter` object that contain the chapter details.
@@ -6666,11 +6672,18 @@ class SpotifyClient:
             apiMethodParms.AppendKeyValue("chapterId", chapterId)
             apiMethodParms.AppendKeyValue("market", market)
             apiMethodParms.AppendKeyValue("ignoreResponseErrors", ignoreResponseErrors)
+            apiMethodParms.AppendKeyValue("ignoreCachedData", ignoreCachedData)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get Spotify catalog information for a single audiobook chapter", apiMethodParms)
                 
             # validations.
             if (ignoreResponseErrors is None):
                 ignoreResponseErrors = False
+
+            # is the chapter data cached?
+            if (self._CachedDataChapter) and (self._CachedDataChapter.Id == chapterId):
+                result = self._CachedDataChapter
+                _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)
+                return result
                 
             # ensure market was either supplied or implied; default if neither.
             market = self._ValidateMarket(market)
@@ -6697,6 +6710,9 @@ class SpotifyClient:
 
             # process results.
             result = Chapter(root=msg.ResponseData)
+
+            # cache the chapter info.
+            self._CachedDataChapter = result
         
             # trace.
             _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)
@@ -6783,7 +6799,7 @@ class SpotifyClient:
             ids = ids.replace(" ", "")
             arrIds:list[str] = ids.split(',')
             for strId in arrIds:
-                result.append(self.GetChapter(strId, market))
+                result.append(self.GetChapter(strId, market, ignoreCachedData=True))
 
             # ------------------------------------------------------------------------------------------
             # the following is the pre-2026/02/11 endpoint for retrieving this information.
@@ -9056,8 +9072,15 @@ class SpotifyClient:
             if (spotifyType == SpotifyMediaTypes.EPISODE.value):
 
                 # get the episode data from spotify, as Sonos Soco data is incomplete.
+                # only refresh episode info if id has changed; otherwise, use last playing 
+                # item info (removes extra call to the Spotify Web API).
+                if (self._PlayerLastPlayedInfo) and (self._PlayerLastPlayedInfo._Item) and (self._PlayerLastPlayedInfo.Item.Uri == spotifyUri):
+                    episode:Episode = self._PlayerLastPlayedInfo.Item
+                else:
+                    episode:Episode = self.GetEpisode(spotifyId)
+
+                # load episode data.
                 playerState._CurrentlyPlayingType = SpotifyMediaTypes.EPISODE.value
-                episode:Episode = self.GetEpisode(spotifyId)
                 if (episode.Id is not None): 
                     playerState._Item = episode
                     if (playerState._Context is None):
@@ -9113,7 +9136,15 @@ class SpotifyClient:
             elif (spotifyType == SpotifyMediaTypes.TRACK.value):
                     
                 # get the track data from spotify, as Sonos Soco data is incomplete.
-                track:Track = self.GetTrack(spotifyId)
+                # only refresh track info if id has changed; otherwise, use last playing
+                # item info (removes extra call to the Spotify Web API).
+                if (self._PlayerLastPlayedInfo) and (self._PlayerLastPlayedInfo._Item) and (self._PlayerLastPlayedInfo.Item.Uri == spotifyUri):
+                    track:Track = self._PlayerLastPlayedInfo.Item
+                else:
+                    track:Track = self.GetTrack(spotifyId)
+
+                # load track data.
+                playerState._CurrentlyPlayingType = SpotifyMediaTypes.TRACK.value
                 if (track.Id is not None): 
                     playerState._Item = track
                     if (playerState._Context is None):
@@ -9125,7 +9156,6 @@ class SpotifyClient:
                 else:
                     # if data could not be obtained from spotify, then use what's 
                     # available from Sonos Soco api metadata.
-                    playerState._CurrentlyPlayingType = SpotifyMediaTypes.TRACK.value
                     playerState.ItemType = playerState._CurrentlyPlayingType
                     playerState._Item = Track()
                     playerState._Item._Name = sonosTrackInfo.get('title','')
@@ -11062,6 +11092,12 @@ class SpotifyClient:
                     # if the Spotify Desktop Player authorization token is defined; sometimes Amazon devices 
                     # are listed in the device list, but they have issues when transferring playback.
                     pass
+                elif (scDevice.IsSoloist) and (self._HasSpotifyDesktopPlayerAuthToken):
+                    # for Spotify Soloist devices, we will force re-activation via Spotify Connect State API below
+                    # if the Spotify Desktop Player authorization token is defined; Soloist devices (id present)
+                    # are listed in the device list, but we cannot determine if they have established an initial
+                    # session yet.  To be safe, just treat them as unestablished and reconnect.
+                    pass
                 else:
                     _logsi.LogVerbose("Spotify Connect device %s is already in the available device list; no need to re-activate" % (scDevice.Title))
                     return scDevice
@@ -11128,7 +11164,7 @@ class SpotifyClient:
             # if Spotify Desktop Player authentication token is defined, then try using the Spotify
             # Connect State API to transfer play to the device; if that works, then we are done.
             # if that doesn't work, then we will try activating the device via Spotify Connect Zeroconf.
-            if (self._HasSpotifyDesktopPlayerAuthToken):
+            if (self._HasSpotifyDesktopPlayerAuthToken) and (not scDevice.IsSoloist):
 
                 deviceIdFrom:str = None 
 
@@ -13276,10 +13312,10 @@ class SpotifyClient:
                 result = (uri is not None)
                 
             else:
-                
+
                 # if id was supplied, then call the `GetChapter` method to retrieve chapter information.
                 # the `GetChapter` method will fail if it's not a chapter id.
-                chapter:Chapter = self.GetChapter(episodeId, market, True)
+                chapter:Chapter = self.GetChapter(episodeId, market, True, ignoreCachedData=False)
                 result = (chapter.Id is not None)
                 
             return result

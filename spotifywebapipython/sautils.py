@@ -212,6 +212,88 @@ def _xmlGetInnerText(elmNode, default:str=None) -> str:
     return innertext
 
 
+# Protobuf functions and utilities related to Spotify Connect.
+# Minimal protobuf wire-format helpers (e.g. only what is needed for the 
+# client-token request / response).
+def _PbEncodeVarint(value:int) -> bytes:
+    """
+    Encode varint protobuf value.
+    """
+    result:bytearray = bytearray()
+    while True:
+        b:int = value & 0x7F
+        value >>= 7
+        if value:
+            result.append(b | 0x80)
+        else:
+            result.append(b)
+            return bytes(result)
+
+
+def _PbVarint(fieldNumber:int, value:int) -> bytes:
+    """
+    Format protobuf varint value for specified field number.
+    """
+    return _PbEncodeVarint(fieldNumber << 3 | 0) + _PbEncodeVarint(value)
+
+
+def _PbBytes(fieldNumber:int, value:bytes) -> bytes:
+    """
+    Format protobuf bytes for specified field number.
+    """
+    return _PbEncodeVarint(fieldNumber << 3 | 2) + _PbEncodeVarint(len(value)) + value
+
+
+def _PbString(fieldNumber:int, value:str) -> bytes:
+    """
+    Format protobuf string value for specified field number.
+    """
+    return _PbBytes(fieldNumber, value.encode('utf-8'))
+
+
+def _PbDecode(data:bytes) -> dict:
+    """
+    Decodes a protobuf message into a dictionary of field number to value (first occurrence of
+    each field wins).  Varints are returned as int, length-delimited fields as bytes.
+    """
+    result:dict = {}
+    pos:int = 0
+
+    def readVarint() -> int:
+        nonlocal pos
+        shift:int = 0
+        value:int = 0
+        while True:
+            b:int = data[pos]
+            pos += 1
+            value |= (b & 0x7F) << shift
+            if not (b & 0x80):
+                return value
+            shift += 7
+
+    while pos < len(data):
+        key:int = readVarint()
+        fieldNumber:int = key >> 3
+        wireType:int = key & 0x07
+        if wireType == 0:
+            value = readVarint()
+        elif wireType == 1:
+            value = data[pos:pos + 8]
+            pos += 8
+        elif wireType == 2:
+            length:int = readVarint()
+            value = data[pos:pos + length]
+            pos += length
+        elif wireType == 5:
+            value = data[pos:pos + 4]
+            pos += 4
+        else:
+            raise ValueError("Unsupported protobuf wire type %s" % wireType)
+        result.setdefault(fieldNumber, value)
+
+    return result
+
+
 class Event:
     """
     C# like event processing in Python3.

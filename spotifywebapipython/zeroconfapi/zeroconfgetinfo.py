@@ -53,6 +53,7 @@ class ZeroconfGetInfo(ZeroconfResponse):
         self._SupportedCapabilities:int = None
         self._SupportedDrmMediaFormats:list[ZeroconfGetInfoDrmMediaFormat] = []
         self._TokenType:str = None
+        self._UserMatch:str = None
         self._Version:str = None
         self._VoiceSupport:str = None
         
@@ -80,6 +81,7 @@ class ZeroconfGetInfo(ZeroconfResponse):
             self._Scope = root.get('scope', None)
             self._SupportedCapabilities = root.get('supported_capabilities', None)
             self._TokenType = root.get('tokenType', None)
+            self._UserMatch = root.get('user_match', None)
             self._Version = root.get('version', None)
             self._VoiceSupport = root.get('voiceSupport', None)
 
@@ -310,6 +312,20 @@ class ZeroconfGetInfo(ZeroconfResponse):
     
 
     @property
+    def IsBrandSoloist(self) -> bool:
+        """ 
+        Returns True if the device is a Spotify 'Soloist' branded device; otherwise, False.
+        
+        Determination is made based upon the `BrandDisplayName` and `ModelDisplayName` property values.
+        """
+        result:bool = False
+        if (isinstance(self._BrandDisplayName, str)) and (self._BrandDisplayName.lower().strip() == 'soloist'):
+            if (isinstance(self._ModelDisplayName, str)) and (self._ModelDisplayName.lower().strip() == 'soloist'):
+                result = True
+        return result
+    
+
+    @property
     def IsBrandSonos(self) -> bool:
         """ 
         Returns True if the device is a 'Sonos' branded device; otherwise, False.
@@ -504,6 +520,18 @@ class ZeroconfGetInfo(ZeroconfResponse):
 
 
     @property
+    def UserMatch(self) -> str:
+        """ 
+        Undocumented property returned by some Spotify Connect devices.
+        Example values:  
+        - "acad015b2f7cb77c1a9df1e50d1d8b263640594e|ee043b53234efd43"
+        
+        The maximum length of the user match type string is unknown.
+        """
+        return self._UserMatch
+
+
+    @property
     def Version(self) -> str:
         """ 
         ZeroConf API version number (e.g. "2.10.0").
@@ -553,6 +581,7 @@ class ZeroconfGetInfo(ZeroconfResponse):
         if (self._Scope != obj._Scope): return result
         if (self._SupportedCapabilities != obj._SupportedCapabilities): return result
         if (self._TokenType != obj._TokenType): return result
+        if (self._UserMatch != obj._UserMatch): return result
         if (self._Version != obj._Version): return result
         if (self._VoiceSupport != obj._VoiceSupport): return result
 
@@ -595,6 +624,7 @@ class ZeroconfGetInfo(ZeroconfResponse):
             'SupportedCapabilities': self._SupportedCapabilities,
             'SupportedDrmMediaFormats': [ item.ToDictionary() for item in self._SupportedDrmMediaFormats ],
             'TokenType': self._TokenType,
+            'UserMatch': self._UserMatch,
             'Version': self._Version,
             'VoiceSupport': self._VoiceSupport,
             # helper property(s), not part of the Spotify Web API interface:
@@ -647,6 +677,7 @@ class ZeroconfGetInfo(ZeroconfResponse):
         if self._SupportedCapabilities is not None: msg = '%s\n SupportedCapabilities="%s"' % (msg, str(self._SupportedCapabilities))
         if self._SupportedDrmMediaFormats is not None: msg = '%s\n SupportedDrmMediaFormats=%s' % (msg, str(self._SupportedDrmMediaFormats))
         if self._TokenType is not None: msg = '%s\n TokenType="%s"' % (msg, str(self._TokenType))
+        if self._UserMatch is not None: msg = '%s\n UserMatch="%s"' % (msg, str(self._UserMatch))
         if self._Version is not None: msg = '%s\n Version="%s"' % (msg, str(self._Version))
         if self._VoiceSupport is not None: msg = '%s\n VoiceSupport="%s"' % (msg, str(self._VoiceSupport))
         return msg 

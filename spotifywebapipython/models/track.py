@@ -140,3 +140,12 @@ class Track(TrackSimplified):
         #if self._ExternalIds is not None: msg = '%s\n %s' % (msg, str(self._ExternalIds))
         if self._Popularity is not None: msg = '%s\n Popularity="%s"' % (msg, str(self._Popularity))
         return msg 
+
+
+    def ToStringNowPlaying(self) -> str:
+        """
+        Returns a displayable now playing string representation of the class.
+        """
+        msg:str = super().ToStringNowPlaying()
+        if self._Album is not None: msg = '%s\n Album="%s" (%s)' % (msg, str(self._Album._Name), str(self._Album._Uri))
+        return msg

@@ -192,6 +192,16 @@ class SpotifyConnectDevice():
 
 
     @property
+    def IsSoloist(self) -> bool:
+        """ 
+        True if the device is a Spotify Soloist device; otherwise, False.
+        """
+        if (self._DeviceInfo is not None):
+            return self._DeviceInfo.IsBrandSoloist
+        return False
+    
+
+    @property
     def IsSonos(self) -> bool:
         """ 
         True if the device is a Sonos device; otherwise, False.

@@ -409,3 +409,12 @@ class EpisodeSimplified:
         if self.IdOrigin is not None: msg = '%s\n IdOrigin="%s"' % (msg, str(self.IdOrigin))
         if self.UriOrigin is not None: msg = '%s\n UriOrigin="%s"' % (msg, str(self.UriOrigin))
         return msg
+
+
+    def ToStringNowPlaying(self) -> str:
+        """
+        Returns a displayable now playing string representation of the class.
+        """
+        msg:str = ''
+        if self._Name is not None: msg = '%s\n Episode="%s" (%s)' % (msg, str(self._Name), str(self._Uri))
+        return msg
