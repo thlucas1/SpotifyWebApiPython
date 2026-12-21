@@ -11164,7 +11164,7 @@ class SpotifyClient:
             # if Spotify Desktop Player authentication token is defined, then try using the Spotify
             # Connect State API to transfer play to the device; if that works, then we are done.
             # if that doesn't work, then we will try activating the device via Spotify Connect Zeroconf.
-            if (self._HasSpotifyDesktopPlayerAuthToken) and (not scDevice.IsSoloist):
+            if (self._HasSpotifyDesktopPlayerAuthToken):
 
                 deviceIdFrom:str = None 
 
@@ -11195,6 +11195,12 @@ class SpotifyClient:
                             self._SpotifyConnectStateAPI.PlayerPause(scDevice.Id)
 
                     except SpotifyWebApiError as ex:
+
+                        # if we failed for a Soloist device, then give up on the activation immediately and fall
+                        # into the Spotify Connect Zeroconf activation process.
+                        # this can happen if the Soloist device has not been initially paired via a Spotify App.
+                        if (ex.Status == 404) and (scDevice.IsSoloist):
+                            break
 
                         # we will retry the command if http status was 410 or 404;
                         # anything else, give up on the activation and fall into the

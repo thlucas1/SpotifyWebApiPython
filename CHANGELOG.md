@@ -6,6 +6,10 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.306 ] - 2026/12/20
+
+  * Added support for initially pairing a Spotify Soloist device.
+
 ###### [ 1.0.305 ] - 2026/12/17
 
   * Updated `SpotifyClient.GetPlayerPlaybackStateSonos` method to only call `GetTrack` method when the current playing uri has changed from the last played uri value.  This prevents an extra call to the Spotify Web API for track information.

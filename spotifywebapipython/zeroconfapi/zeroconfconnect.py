@@ -592,9 +592,6 @@ class ZeroconfConnect:
             apiMethodParms.AppendKeyValue("info.ModelDisplayName", info.ModelDisplayName)
             _logsi.LogMethodParmList(SILevel.Verbose, "Issuing Spotify Connect Zeroconf addUser request (ip=%s:%s)" % (self._HostIpAddress, self._HostIpPort), apiMethodParms)
         
-            # set request endpoint.
-            endpoint:str = self.GetEndpoint('addUser', info.Version)
-            
             # set request headers.
             reqHeaders:dict = {
                 "Content-Type": "application/x-www-form-urlencoded",
@@ -660,8 +657,96 @@ class ZeroconfConnect:
             # special processing for Spotify Soloist client:
             elif (infoModelDisplayName in ["soloist"]):
 
-                # have not figured out how the Spotify Soloist initial session is created.
-                raise SpotifyWebApiError(404, "Spotify Soloist initial session has not been created for loginId \"%s\"; use an authorized Spotify App to connect to Soloist for this loginId first" % (loginId), apiMethodName, "Soloist Initial Session Not Created", _logsi)
+                # just in case we need to disable Spotify Soloist support.
+                # raise SpotifyWebApiError(404, "Spotify Soloist initial session has not been created for loginId \"%s\"; use an authorized Spotify App to connect to Soloist for this loginId first" % (loginId), apiMethodName, "Soloist Initial Session Not Created", _logsi)
+
+                # trace.
+                _logsi.LogVerbose("Spotify Connect token type is '%s' - using Spotify Soloist Client authentication token to connect: '%s' (ip=%s)" % (info.TokenType, info.RemoteName, self._HostIpAddress))
+
+                # validations.
+                if (loginId is None) or (not isinstance(loginId,str)):
+                    raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectLoginId"), logsi=_logsi)
+
+                # add headers.
+                reqHeaders["User-Agent"] = "Spotify/131302972 Win32_x86_64/0 (PC desktop)"
+                reqHeaders['Accept-Encoding'] = 'gzip'
+
+                # parse the getInfo.authInfo protobuf response (if one was supplied).
+                if (info.AuthInfo is not None):
+
+                    # ClientTokenResponse
+                    #   1: response_type
+                    #   2: GrantedTokenResponse { 1: token, 2: expires_after_seconds, ... }
+                    #   3: ChallengesResponse (not supported)
+                    authInfoBytes:bytes = b64decode(info.AuthInfo)
+                    fields:dict = _PbDecode(authInfoBytes)
+                    _logsi.LogDictionary(SILevel.Verbose, "Spotify Soloist getInfo.AuthInfo (protobuf fields)", fields, prettyPrint=True)
+
+                    # we are expecting 3 fields; it's a problem if not!
+                    if (3 not in fields):
+                        raise SpotifyApiError("Spotify getInfo.authInfo response did not contain the expected number of protobuf fields")
+
+                    # parse protobuf authInfo data.
+                    authInfo_ID:str = fields[1].decode('utf-8')         # soloist authinfo key
+                    authInfo_ClientId:str = fields[2].decode('utf-8')   # soloist client_id, used in token exchange request
+
+                    # parse the granted details from the protobuf fields response.
+                    field3:dict = _PbDecode(fields[3])
+                    _logsi.LogDictionary(SILevel.Verbose, "Spotify Soloist getInfo.AuthInfo (protobuf fields3)", field3, prettyPrint=True)
+                    field3_1:dict = _PbDecode(field3[1])
+                    _logsi.LogDictionary(SILevel.Verbose, "Spotify Soloist getInfo.AuthInfo (protobuf fields3_1)", field3_1, prettyPrint=True)
+                    authInfo_DPop_JKT:str = field3_1[1].decode('utf-8')          # used in token exchange request
+                    authInfo_Code_Challenge:str = field3_1[2].decode('utf-8')    # used in token exchange request
+
+                # create credentials and builder objects.
+                credentials:Credentials = Credentials(loginId, "OAUTH2_NOPWD", AuthenticationTypes.SPOTIFY_TOKEN)
+                builder = BlobBuilder(credentials, info.DeviceId, info.PublicKey)
+
+                # set defaults used by token type "accesstoken".
+                # - ignore clientKey from getInfo response.
+                # - include origin device information from the addUser request.
+                # - use "auth_token" token type.
+                clientKey = ""
+                includeOriginDeviceInfo = True
+                tokenType = "auth_token"
+
+                # create client token generator class if we haven't already done so.
+                if self._SpotifyConnectStateAPI is None:
+
+                    # only load at runtime to avoid circular imports!
+                    from ..spotifyconnect.spotifyconnectstateapi import SpotifyConnectStateAPI
+
+                    # create Spotify Connect State API instance for the specified user loginid.
+                    self._SpotifyConnectStateAPI = SpotifyConnectStateAPI(
+                        manager=None,
+                        loginId=loginId,
+                        tokenStorageDir=self.TokenStorageDir,
+                        tokenStorageFile=self.TokenStorageFile,
+                    )
+
+                    # override sdk device id with a random uuid value.
+                    self._SpotifyConnectStateAPI._ClientDeviceId = str(uuid.uuid4())  # (e.g. "6920d064-ce07-4417-be1c-8efb29081f31")
+
+                # set extra token exchange request parameters.
+                tokData={
+                    "dpop_jkt": authInfo_DPop_JKT,
+                    "code_challenge": authInfo_Code_Challenge,
+                    "code_challenge_method": "S256",
+                }
+
+                # get authorization_code access token.
+                token:str = self._GetSpotifyConnectAuthorizationCodeToken(info, loginId=loginId, audienceOverride=authInfo_ClientId, tokenDataArgs=tokData)
+
+                # override Spotify Connect Zeroconf verion.
+                versionOverride = "2.13.0" # override Spotify Connect Version info
+                #loginIdOverride = "9a44b33151a5c6c4930bd3f417edc653"
+                #builder._OriginDeviceName = "THLUCASI9"
+                #builder._OriginDeviceId = "41e7219a7df757e52633c53801177f4097da591f"
+
+                # build soloist zeroconf addUser blob.
+                blobToken:bytes = _PbString(1, token)
+                blobBytes:bytes = _PbString(1, authInfo_ID) + _PbBytes(10, blobToken)
+                blob:str = b64encode(blobBytes).decode("utf-8")
 
             # special processing for tokenType "authorization_code":
             elif info.TokenType == 'authorization_code':
@@ -781,6 +866,9 @@ class ZeroconfConnect:
                 _logsi.LogVerbose("Spotify Connect PublicKey='INVALID' and Availability='NOT-LOADED' detected for Device id '%s'; removing blob and clientKey values" % (info.DeviceId))
                 reqData['blob'] = ''
                 reqData['clientKey'] = ''
+
+            # set request endpoint.
+            endpoint:str = self.GetEndpoint('addUser', versionOverride or info.Version or self.Version)
 
             # trace.
             _logsi.LogDictionary(SILevel.Debug, "ZeroconfConnect http request: '%s' (headers)" % (endpoint), reqHeaders)
@@ -957,10 +1045,23 @@ class ZeroconfConnect:
             self,    
             info:ZeroconfGetInfo,
             loginId:str,
+            audienceOverride:str|None=None,
+            tokenDataArgs:dict|None=None,
             ) -> str:
         """
         Exchange a Spotify access token for an authorization_code access token.
         The resulting token will be used as the `blob` argument for the Spotify Connect Zeroconf `addUser` request.
+
+        Args:
+            info (ZeroconfGetInfo):
+                Zeroconf getInfo results object.
+            loginId (str):
+                Spotify loginId value used to load the Spotify Desktop Client token from the token cache file.
+            audienceOverride (str|None):
+                Audience value to use in the token exchange request.  
+                Specify null to use the `info.ClientId` value.
+            tokenDataArgs (dict|None):
+                Extra arguments to append to the token exchange request payload.
         """
         apiMethodName:str = '_GetSpotifyConnectAuthorizationCodeToken'
         apiMethodParms:SIMethodParmListContext = None
@@ -977,6 +1078,8 @@ class ZeroconfConnect:
             # trace.
             apiMethodParms = _logsi.EnterMethodParmList(SILevel.Debug, apiMethodName)
             apiMethodParms.AppendKeyValue("loginId", loginId)
+            apiMethodParms.AppendKeyValue("audienceOverride", audienceOverride)
+            apiMethodParms.AppendKeyValue("tokenDataArgs", tokenDataArgs)
             apiMethodParms.AppendKeyValue("info.DeviceId", info.DeviceId)
             apiMethodParms.AppendKeyValue("info.RemoteName", info.RemoteName)
             apiMethodParms.AppendKeyValue("info.BrandDisplayName", info.BrandDisplayName)
@@ -1102,7 +1205,7 @@ class ZeroconfConnect:
 
             # set spotify token request parameters.
             tokData={
-                'audience': audience,                               # Brand-specific client id that can use the generated token
+                'audience': audienceOverride or audience,           # Brand-specific client id that can use the generated token
                 'client_id': SPOTIFY_DESKTOP_APP_CLIENT_ID,         # Spotify desktop app client id
                 'grant_type': 'urn:ietf:params:oauth:grant-type:token-exchange',
                 'requested_token_type': 'urn:spotify:params:oauth:authorization_code',
@@ -1111,7 +1214,11 @@ class ZeroconfConnect:
                 'subject_token_type': 'urn:ietf:params:oauth:token-type:access_token',
                 'subject_token': authToken.AccessToken,
             }
-                
+
+            # append extra token exchange request parameters if specified.
+            if (tokenDataArgs) and (isinstance(tokenDataArgs, dict)):
+                tokData.update(tokenDataArgs)
+
             # trace.
             _logsi.LogVerbose('Exchanging OAuth2 authorization access token for an authorization_code access token')
             _logsi.LogDictionary(SILevel.Debug, "%s http request: '%s' (headers)" % (tracePrefix, SPOTIFY_API_TOKEN_URL), tokHeaders)
@@ -1288,9 +1395,6 @@ class ZeroconfConnect:
             
             # validations.
             delay = validateDelay(delay, 0.50, 10)
-            
-            # set request endpoint.
-            endpoint:str = self.GetEndpoint("resetUsers")
             if ignoreStatusResult is None:
                 ignoreStatusResult = False
             
@@ -1299,13 +1403,18 @@ class ZeroconfConnect:
                 "Content-Type": "application/x-www-form-urlencoded",
                 "Connection": "close"
             }
-            _logsi.LogDictionary(SILevel.Debug, "ZeroconfConnect http request: '%s' (headers)" % (endpoint), reqHeaders)
             
             # set request parameters.
             reqData={
                 "action": "resetUsers",
                 "version": self.Version,
             }
+
+            # set request endpoint.
+            endpoint:str = self.GetEndpoint("resetUsers", self.Version)
+
+            # trace.
+            _logsi.LogDictionary(SILevel.Debug, "ZeroconfConnect http request: '%s' (headers)" % (endpoint), reqHeaders)
             _logsi.LogDictionary(SILevel.Verbose, "ZeroconfConnect http request: '%s' (json dict)" % (endpoint), reqData, prettyPrint=True)
 
             # execute spotify zeroconf api request.
@@ -1460,21 +1569,23 @@ class ZeroconfConnect:
             apiMethodParms.AppendKeyValue("Uri", self._Uri)
             _logsi.LogMethodParmList(SILevel.Verbose, "Get information from Spotify Connect Zeroconf API (ip=%s:%s)" % (self._HostIpAddress, self._HostIpPort), apiMethodParms)
             
-            # set request endpoint.
-            endpoint:str = self.GetEndpoint("getInfo")
-            
             # set request headers.
             reqHeaders:dict = {
                 "Content-Type": "application/x-www-form-urlencoded",
                 "Connection": "close"
             }
-            _logsi.LogDictionary(SILevel.Debug, "ZeroconfConnect http request: '%s' (headers)" % (endpoint), reqHeaders)
             
             # set request parameters.
             reqParams={
                 "action": "getInfo",
                 "version": self.Version,
             }
+
+            # set request endpoint.
+            endpoint:str = self.GetEndpoint("getInfo", self.Version)
+
+            # trace.            
+            _logsi.LogDictionary(SILevel.Debug, "ZeroconfConnect http request: '%s' (headers)" % (endpoint), reqHeaders)
             _logsi.LogDictionary(SILevel.Verbose, "ZeroconfConnect http request: '%s' (params)" % (endpoint), reqParams)
 
             # try connecting to the device until we timeout or there are no more "connection refused" errors.
