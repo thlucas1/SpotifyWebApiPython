@@ -11,6 +11,13 @@ class AuthenticationTypes(IntEnum):
     Represents the type of authentication used.
     """
 
+    NOT_USED = -1
+    """
+    Authentication type is not used.
+
+    Note - this value is not used by the Spotify Web API authentication process.
+    """
+    
     USER_PASS = 0
     """
     UserId and Password (0x00).

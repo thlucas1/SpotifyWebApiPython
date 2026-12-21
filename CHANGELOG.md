@@ -6,6 +6,11 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.307 ] - 2026/12/21
+
+  * Added more commands to the Spotify Connect State API class.
+  * Removed userid and password validations for some token processing types, as they are no longer required due to Spotify OAuth requirements.
+
 ###### [ 1.0.306 ] - 2026/12/20
 
   * Added support for initially pairing a Spotify Soloist device.

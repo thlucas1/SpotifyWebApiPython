@@ -671,13 +671,10 @@ class ZeroconfConnect:
                 reqHeaders["User-Agent"] = "Spotify/131302972 Win32_x86_64/0 (PC desktop)"
                 reqHeaders['Accept-Encoding'] = 'gzip'
 
-                # parse the getInfo.authInfo protobuf response (if one was supplied).
+                # was authorization info supplied?
                 if (info.AuthInfo is not None):
 
-                    # ClientTokenResponse
-                    #   1: response_type
-                    #   2: GrantedTokenResponse { 1: token, 2: expires_after_seconds, ... }
-                    #   3: ChallengesResponse (not supported)
+                    # parse the getInfo.authInfo protobuf response.
                     authInfoBytes:bytes = b64decode(info.AuthInfo)
                     fields:dict = _PbDecode(authInfoBytes)
                     _logsi.LogDictionary(SILevel.Verbose, "Spotify Soloist getInfo.AuthInfo (protobuf fields)", fields, prettyPrint=True)
@@ -699,7 +696,8 @@ class ZeroconfConnect:
                     authInfo_Code_Challenge:str = field3_1[2].decode('utf-8')    # used in token exchange request
 
                 # create credentials and builder objects.
-                credentials:Credentials = Credentials(loginId, "OAUTH2_NOPWD", AuthenticationTypes.SPOTIFY_TOKEN)
+                # note that these objects are not used to generate the addUser blob; they are just used for base variables.
+                credentials:Credentials = Credentials(loginId, None, AuthenticationTypes.NOT_USED)
                 builder = BlobBuilder(credentials, info.DeviceId, info.PublicKey)
 
                 # set defaults used by token type "accesstoken".
@@ -739,9 +737,6 @@ class ZeroconfConnect:
 
                 # override Spotify Connect Zeroconf verion.
                 versionOverride = "2.13.0" # override Spotify Connect Version info
-                #loginIdOverride = "9a44b33151a5c6c4930bd3f417edc653"
-                #builder._OriginDeviceName = "THLUCASI9"
-                #builder._OriginDeviceId = "41e7219a7df757e52633c53801177f4097da591f"
 
                 # build soloist zeroconf addUser blob.
                 blobToken:bytes = _PbString(1, token)
@@ -757,13 +752,10 @@ class ZeroconfConnect:
                 # validations.
                 if (loginId is None) or (not isinstance(loginId,str)):
                     raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectLoginId"), logsi=_logsi)
-                if (username is None) or (not isinstance(username,str)):
-                    raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectUsername"), logsi=_logsi)
-                if (password is None) or (not isinstance(password,str)):
-                    raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectPassword"), logsi=_logsi)
 
                 # create credentials and builder objects.
-                credentials:Credentials = Credentials(username, password, AuthenticationTypes.USER_PASS)
+                # note that these objects are not used to generate the addUser blob; they are just used for base variables.
+                credentials:Credentials = Credentials(username or loginId, None, AuthenticationTypes.NOT_USED)
                 builder = BlobBuilder(credentials, info.DeviceId, info.PublicKey)
 
                 # set defaults used by token type "authorization_code".
@@ -786,13 +778,10 @@ class ZeroconfConnect:
                 # validations.
                 if (loginId is None) or (not isinstance(loginId,str)):
                     raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectLoginId"), logsi=_logsi)
-                if (username is None) or (not isinstance(username,str)):
-                    raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectUsername"), logsi=_logsi)
-                if (password is None) or (not isinstance(password,str)):
-                    raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectPassword"), logsi=_logsi)
 
                 # create credentials and builder objects.
-                credentials:Credentials = Credentials(username, password, AuthenticationTypes.SPOTIFY_TOKEN)
+                # note that these objects are not used to generate the addUser blob; they are just used for base variables.
+                credentials:Credentials = Credentials(username or loginId, None, AuthenticationTypes.NOT_USED)
                 builder = BlobBuilder(credentials, info.DeviceId, info.PublicKey)
 
                 # set defaults used by token type "accesstoken".
@@ -987,25 +976,15 @@ class ZeroconfConnect:
                         timeout_seconds=120
                     )
                 
+                elif (authClient.Session) and (authClient.Session.access_token is None):
+
+                    # Spotify Desktop Player authentication token does not exist in the token cache file!
+                    raise SpotifyZeroconfApiError(401, 'Spotify Desktop Player authentication token does not exist in the token cache file', apiMethodName, 'Token Does Not Exist', _logsi)
+
                 else:
 
-                    # does the Spotify Desktop Player authentication token exist in the token cache file?
-                    hasToken:bool = AuthClient.HasTokenForKey(
-                        clientId=SPOTIFY_DESKTOP_APP_CLIENT_ID,
-                        tokenProviderId='SpotifyWebApiAuthCodePkce',
-                        tokenProfileId=loginId,
-                        tokenStorageDir=self.TokenStorageDir,
-                        tokenStorageFile=self.TokenStorageFile,
-                    )
-                    if (hasToken):
-                
-                        # user cannot approve the request - raise an exception.
-                        raise SpotifyZeroconfApiError(401, 'Spotify Desktop Player authentication token was not authorized', apiMethodName, 'Token Not Authorized', _logsi)
-
-                    else:
-                
-                        # token does not exist in the token cache file!
-                        raise SpotifyZeroconfApiError(401, 'Spotify Desktop Player authentication token does not exist in the token cache file', apiMethodName, 'Token Does Not Exist', _logsi)
+                    # user cannot approve the request - raise an exception.
+                    raise SpotifyZeroconfApiError(401, 'Spotify Desktop Player authentication token was not authorized', apiMethodName, 'Token Not Authorized', _logsi)
 
             else:
                 

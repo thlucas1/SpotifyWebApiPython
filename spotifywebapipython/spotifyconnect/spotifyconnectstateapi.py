@@ -68,6 +68,12 @@ Url used to issue a Spotify Connect State API transfer command to a device:
 "connect-state/v1/connect/transfer/from/{fromDeviceId}/to/{toDeviceId}"
 """
 
+MSG_PLAYER_CMD_RESPONSE:str = "Spotify Connect State API player command response: %s"
+""" Spotify Connect State API player command response: %s """
+
+MSG_PLAYER_CMD_REQUEST:str = "Spotify Connect State API player command: %s"
+""" Spotify Connect State API player command: %s """
+
 
 class SpotifyConnectStateAPI:
     """
@@ -899,7 +905,7 @@ class SpotifyConnectStateAPI:
             apiMethodParms.AppendKeyValue("positionMS", positionMS)
             apiMethodParms.AppendKeyValue("shuffle", shuffle)
             apiMethodParms.AppendKeyValue("delay", delay)
-            _logsi.LogMethodParmList(SILevel.Verbose, "Spotify Connect State API player command %s" % apiMethodName, apiMethodParms)
+            _logsi.LogMethodParmList(SILevel.Verbose, MSG_PLAYER_CMD_REQUEST % apiMethodName, apiMethodParms)
 
             # validations.
             delay = validateDelay(delay, 0.25, 10)
@@ -941,6 +947,11 @@ class SpotifyConnectStateAPI:
                     #"play_origin": { "feature_identifier": PACKAGENAME, "feature_version": VERSION },
                     "play_origin": { "feature_identifier": "harmony", "feature_version": "4.43.0" },
                     "options": options,
+                    "logging_params": {
+                        "page_instance_ids": [],
+                        "interaction_ids": [],
+                        "command_id": secrets.token_hex(16),
+                    }
                 }
             }
 
@@ -952,7 +963,7 @@ class SpotifyConnectStateAPI:
             self.MakeRequest("POST", msg)
 
             # process results.
-            _logsi.LogDictionary(SILevel.Verbose, "Spotify Connect State API player command %s response" % apiMethodName, msg.ResponseData, prettyPrint=True)
+            _logsi.LogDictionary(SILevel.Verbose, MSG_PLAYER_CMD_RESPONSE % apiMethodName, msg.ResponseData, prettyPrint=True)
 
             # give spotify time to process the change.
             if delay > 0:
@@ -1029,7 +1040,7 @@ class SpotifyConnectStateAPI:
             apiMethodParms.AppendKeyValue("positionMS", positionMS)
             apiMethodParms.AppendKeyValue("shuffle", shuffle)
             apiMethodParms.AppendKeyValue("delay", delay)
-            _logsi.LogMethodParmList(SILevel.Verbose, "Spotify Connect State API player command %s" % apiMethodName, apiMethodParms)
+            _logsi.LogMethodParmList(SILevel.Verbose, MSG_PLAYER_CMD_REQUEST % apiMethodName, apiMethodParms)
 
             # validations.
             delay = validateDelay(delay, 0.25, 10)
@@ -1091,6 +1102,11 @@ class SpotifyConnectStateAPI:
                     #"play_origin": { "feature_identifier": PACKAGENAME, "feature_version": VERSION },
                     "play_origin": { "feature_identifier": "harmony", "feature_version": "4.43.0" },
                     "options": options,
+                    "logging_params": {
+                        "page_instance_ids": [],
+                        "interaction_ids": [],
+                        "command_id": secrets.token_hex(16),
+                    }
                 }
             }
 
@@ -1102,7 +1118,7 @@ class SpotifyConnectStateAPI:
             self.MakeRequest("POST", msg)
 
             # process results.
-            _logsi.LogDictionary(SILevel.Verbose, "Spotify Connect State API player command %s response" % apiMethodName, msg.ResponseData, prettyPrint=True)
+            _logsi.LogDictionary(SILevel.Verbose, MSG_PLAYER_CMD_RESPONSE % apiMethodName, msg.ResponseData, prettyPrint=True)
 
             # give spotify time to process the change.
             if delay > 0:
@@ -1158,7 +1174,7 @@ class SpotifyConnectStateAPI:
             # trace.
             apiMethodParms = _logsi.EnterMethodParmList(SILevel.Debug, apiMethodName)
             apiMethodParms.AppendKeyValue("deviceId", deviceId)
-            _logsi.LogMethodParmList(SILevel.Verbose, "Spotify Connect State API player command %s" % apiMethodName, apiMethodParms)
+            _logsi.LogMethodParmList(SILevel.Verbose, MSG_PLAYER_CMD_REQUEST % apiMethodName, apiMethodParms)
 
             # validations.
             delay = validateDelay(delay, 0.25, 10)
@@ -1169,6 +1185,11 @@ class SpotifyConnectStateAPI:
                 "command":
                 {
                     "endpoint": "pause",
+                    "logging_params": {
+                        "page_instance_ids": [],
+                        "interaction_ids": [],
+                        "command_id": secrets.token_hex(16),
+                    }
                 }
             }
 
@@ -1180,7 +1201,624 @@ class SpotifyConnectStateAPI:
             self.MakeRequest("POST", msg)
 
             # process results.
-            _logsi.LogDictionary(SILevel.Verbose, "Spotify Connect State API player command %s response" % apiMethodName, msg.ResponseData, prettyPrint=True)
+            _logsi.LogDictionary(SILevel.Verbose, MSG_PLAYER_CMD_RESPONSE % apiMethodName, msg.ResponseData, prettyPrint=True)
+
+            # give spotify time to process the change.
+            if delay > 0:
+                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
+                time.sleep(delay)
+
+            # return response to caller.
+            return msg.ResponseData
+
+        except SpotifyWebApiError: raise  # pass handled exceptions on thru
+        except SpotifyApiError: raise  # pass handled exceptions on thru
+        except Exception as ex:
+           
+            # format unhandled exception.
+            raise SpotifyApiError(SAAppMessages.UNHANDLED_EXCEPTION.format(apiMethodName, str(ex)), ex, logsi=_logsi)
+
+        finally:
+
+            # trace.
+            _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
+
+
+    def PlayerResume(
+        self,
+        deviceId:str,
+        delay:float=0.00,
+        ) -> dict:
+        """
+        Resume playback for a Spotify Connect device.
+
+        Args:
+            deviceId (str):
+                Spotify Connect device id of the target device.  
+                Example: `0d1841b0976bae2a3a310dd74c0f3df354899bc8`.  
+            delay (float):
+                Time delay (in seconds) to wait AFTER issuing the command to the player.
+
+        Returns:
+            The connect-state command response dictionary (e.g. `{"ack_id": "..."}`).
+
+        Raises:
+            SpotifyWebApiError: 
+                If an error response is returned by Spotify Connect State API.
+            SpotifyApiError:
+                If request token processing fails (e.g. not found, unauthorized, etc).
+                If an unhandled exception occurs.
+        """
+        apiMethodName:str = "PlayerResume"
+        apiMethodParms:SIMethodParmListContext = None
+
+        try:
+
+            # trace.
+            apiMethodParms = _logsi.EnterMethodParmList(SILevel.Debug, apiMethodName)
+            apiMethodParms.AppendKeyValue("deviceId", deviceId)
+            _logsi.LogMethodParmList(SILevel.Verbose, MSG_PLAYER_CMD_REQUEST % apiMethodName, apiMethodParms)
+
+            # validations.
+            delay = validateDelay(delay, 0.25, 10)
+
+            # build request body.
+            reqData:dict = \
+            {
+                "command":
+                {
+                    "endpoint": "resume",
+                    "logging_params": {
+                        "page_instance_ids": [],
+                        "interaction_ids": [],
+                        "command_id": secrets.token_hex(16),
+                    }
+                }
+            }
+
+            # execute spotify connect state api request.
+            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, URL_PLAYER_COMMAND.format(fromDeviceId=deviceId, toDeviceId=deviceId))
+            msg.RequestHeaders["Content-Type"] = "application/json"
+            msg.RequestHeaders["Accept"] = "application/json"
+            msg.RequestJson = reqData
+            self.MakeRequest("POST", msg)
+
+            # process results.
+            _logsi.LogDictionary(SILevel.Verbose, MSG_PLAYER_CMD_RESPONSE % apiMethodName, msg.ResponseData, prettyPrint=True)
+
+            # give spotify time to process the change.
+            if delay > 0:
+                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
+                time.sleep(delay)
+
+            # return response to caller.
+            return msg.ResponseData
+
+        except SpotifyWebApiError: raise  # pass handled exceptions on thru
+        except SpotifyApiError: raise  # pass handled exceptions on thru
+        except Exception as ex:
+           
+            # format unhandled exception.
+            raise SpotifyApiError(SAAppMessages.UNHANDLED_EXCEPTION.format(apiMethodName, str(ex)), ex, logsi=_logsi)
+
+        finally:
+
+            # trace.
+            _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
+
+
+    def PlayerSeek(
+        self,
+        deviceId:str,
+        positionMS:int=0,
+        delay:float=0.00,
+        ) -> dict:
+        """
+        Seeks to the given absolute or relative position in the user's currently playing track 
+        for the specified Spotify Connect device.
+
+        Args:
+            deviceId (str):
+                Spotify Connect device id of the target device.  
+                Example: `0d1841b0976bae2a3a310dd74c0f3df354899bc8`.  
+            positionMS (int):
+                The absolute position in milliseconds to seek to; must be a positive number or zero.
+                A position value that is greater than the length of the track will cause the 
+                player to start playing the next song in the queue.  
+                Example = `25000` to start playing at the 25 second mark.  
+            delay (float):
+                Time delay (in seconds) to wait AFTER issuing the command to the player.  
+
+        Returns:
+            The connect-state command response dictionary (e.g. `{"ack_id": "..."}`).
+
+        Raises:
+            SpotifyWebApiError: 
+                If an error response is returned by Spotify Connect State API.
+            SpotifyApiError:
+                If request token processing fails (e.g. not found, unauthorized, etc).
+                If an unhandled exception occurs.
+        """
+        apiMethodName:str = "PlayerSeek"
+        apiMethodParms:SIMethodParmListContext = None
+
+        try:
+
+            # trace.
+            apiMethodParms = _logsi.EnterMethodParmList(SILevel.Debug, apiMethodName)
+            apiMethodParms.AppendKeyValue("deviceId", deviceId)
+            apiMethodParms.AppendKeyValue("positionMS", positionMS)
+            _logsi.LogMethodParmList(SILevel.Verbose, MSG_PLAYER_CMD_REQUEST % apiMethodName, apiMethodParms)
+
+            # validations.
+            delay = validateDelay(delay, 0.25, 10)
+            if (positionMS is None) or (not isinstance(positionMS, int)) or (positionMS < 0):
+                positionMS = 0
+
+            # build request body.
+            reqData:dict = \
+            {
+                "command":
+                {
+                    "endpoint": "seek_to",
+                    "value": positionMS,
+                    "logging_params": {
+                        "page_instance_ids": [],
+                        "interaction_ids": [],
+                        "command_id": secrets.token_hex(16),
+                    }
+                }
+            }
+
+            # execute spotify connect state api request.
+            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, URL_PLAYER_COMMAND.format(fromDeviceId=deviceId, toDeviceId=deviceId))
+            msg.RequestHeaders["Content-Type"] = "application/json"
+            msg.RequestHeaders["Accept"] = "application/json"
+            msg.RequestJson = reqData
+            self.MakeRequest("POST", msg)
+
+            # process results.
+            _logsi.LogDictionary(SILevel.Verbose, MSG_PLAYER_CMD_RESPONSE % apiMethodName, msg.ResponseData, prettyPrint=True)
+
+            # give spotify time to process the change.
+            if delay > 0:
+                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
+                time.sleep(delay)
+
+            # return response to caller.
+            return msg.ResponseData
+
+        except SpotifyWebApiError: raise  # pass handled exceptions on thru
+        except SpotifyApiError: raise  # pass handled exceptions on thru
+        except Exception as ex:
+           
+            # format unhandled exception.
+            raise SpotifyApiError(SAAppMessages.UNHANDLED_EXCEPTION.format(apiMethodName, str(ex)), ex, logsi=_logsi)
+
+        finally:
+
+            # trace.
+            _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
+
+
+    def PlayerSetRepeatMode(
+        self,
+        deviceId:str,
+        mode:str="off",
+        delay:float=0.00,
+        ) -> dict:
+        """
+        Set repeat mode for the specified Spotify Connect device.
+
+        Args:
+            deviceId (str):
+                Spotify Connect device id of the target device.  
+                Example: `0d1841b0976bae2a3a310dd74c0f3df354899bc8`.  
+            mode (str):
+                The repeat mode to set: 
+                - `track`   - will repeat the current track.
+                - `context` - will repeat the current context.
+                - `off`     - will turn repeat off.
+                Default: `off`  
+            delay (float):
+                Time delay (in seconds) to wait AFTER issuing the command to the player.  
+
+        Returns:
+            The connect-state command response dictionary (e.g. `{"ack_id": "..."}`).
+
+        Raises:
+            SpotifyWebApiError: 
+                If an error response is returned by Spotify Connect State API.
+            SpotifyApiError:
+                If request token processing fails (e.g. not found, unauthorized, etc).
+                If an unhandled exception occurs.
+        """
+        apiMethodName:str = "PlayerSetRepeatMode"
+        apiMethodParms:SIMethodParmListContext = None
+
+        try:
+
+            # trace.
+            apiMethodParms = _logsi.EnterMethodParmList(SILevel.Debug, apiMethodName)
+            apiMethodParms.AppendKeyValue("deviceId", deviceId)
+            apiMethodParms.AppendKeyValue("mode", mode)
+            _logsi.LogMethodParmList(SILevel.Verbose, MSG_PLAYER_CMD_REQUEST % apiMethodName, apiMethodParms)
+
+            # validations.
+            delay = validateDelay(delay, 0.25, 10)
+            if (mode is None) or (not isinstance(mode, str)):
+                mode = "off"
+            mode = mode.lower()
+            if (mode not in {"off", "context", "track"}):
+                _logsi.LogVerbose("Repeat mode \"%s\" not recognized; defaulting to \"off\"" % mode)
+                mode = "off"
+
+            # repeat value must be set based on the currently playing item (context, track), as
+            # well as taking into account the current player restrictions (e.g. can repeat).
+            
+            # TODO - implement current state retrieval so we can test for active track restrictions.
+
+            # one example of how to test for active track restrictions ...
+            # if state is not None:
+            #     changes = {
+            #         "context": (state.repeat_context, mode == "context"),
+            #         "track": (state.repeat_track, mode == "track"),
+            #     }
+            #     for option, (before, after) in changes.items():
+            #         if before != after and state.restrictions.get(
+            #             f"disallow_toggling_repeat_{option}_reasons"
+            #         ):
+            #             raise ValueError(
+            #                 "Spotify does not allow changing repeat in this playback context"
+            #             )
+
+            # build request body for repeat CONTEXT setting.
+            endpointName:str = "set_repeating_context"
+            reqData:dict = \
+            {
+                "command":
+                {
+                    "endpoint": "set_repeating_context",
+                    "value": (mode == "context"),
+                    "logging_params": {
+                        "page_instance_ids": [],
+                        "interaction_ids": [],
+                        "command_id": secrets.token_hex(16),
+                    }
+                }
+            }
+
+            # execute spotify connect state api request.
+            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, URL_PLAYER_COMMAND.format(fromDeviceId=deviceId, toDeviceId=deviceId))
+            msg.RequestHeaders["Content-Type"] = "application/json"
+            msg.RequestHeaders["Accept"] = "application/json"
+            msg.RequestJson = reqData
+            self.MakeRequest("POST", msg)
+
+            # process results.
+            _logsi.LogDictionary(SILevel.Verbose, MSG_PLAYER_CMD_RESPONSE % endpointName, msg.ResponseData, prettyPrint=True)
+
+            # give spotify time to process the change.
+            if delay > 0:
+                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
+                time.sleep(delay)
+
+            # build request body for repeat TRACK setting.
+            endpointName:str = "set_repeating_track"
+            reqData:dict = \
+            {
+                "command":
+                {
+                    "endpoint": "set_repeating_track",
+                    "value": (mode == "track"),
+                    "logging_params": {
+                        "page_instance_ids": [],
+                        "interaction_ids": [],
+                        "command_id": secrets.token_hex(16),
+                    }
+                }
+            }
+
+            # execute spotify connect state api request.
+            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, URL_PLAYER_COMMAND.format(fromDeviceId=deviceId, toDeviceId=deviceId))
+            msg.RequestHeaders["Content-Type"] = "application/json"
+            msg.RequestHeaders["Accept"] = "application/json"
+            msg.RequestJson = reqData
+            self.MakeRequest("POST", msg)
+
+            # process results.
+            _logsi.LogDictionary(SILevel.Verbose, MSG_PLAYER_CMD_RESPONSE % endpointName, msg.ResponseData, prettyPrint=True)
+
+            # give spotify time to process the change.
+            if delay > 0:
+                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
+                time.sleep(delay)
+
+            # build request body for set options.
+            endpointName:str = "set_options"
+            reqData:dict = \
+            {
+                "command":
+                {
+                    "endpoint": "set_options",
+                    "repeating_context": (mode == "context"),
+                    "repeating_track": (mode == "track"),
+                    "logging_params": {
+                        "page_instance_ids": [],
+                        "interaction_ids": [],
+                        "command_id": secrets.token_hex(16),
+                    }
+                }
+            }
+
+            # execute spotify connect state api request.
+            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, URL_PLAYER_COMMAND.format(fromDeviceId=deviceId, toDeviceId=deviceId))
+            msg.RequestHeaders["Content-Type"] = "application/json"
+            msg.RequestHeaders["Accept"] = "application/json"
+            msg.RequestJson = reqData
+            self.MakeRequest("POST", msg)
+
+            # process results.
+            _logsi.LogDictionary(SILevel.Verbose, MSG_PLAYER_CMD_RESPONSE % endpointName, msg.ResponseData, prettyPrint=True)
+
+            # give spotify time to process the change.
+            if delay > 0:
+                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
+                time.sleep(delay)
+
+            # return response to caller.
+            return msg.ResponseData
+
+        except SpotifyWebApiError: raise  # pass handled exceptions on thru
+        except SpotifyApiError: raise  # pass handled exceptions on thru
+        except Exception as ex:
+           
+            # format unhandled exception.
+            raise SpotifyApiError(SAAppMessages.UNHANDLED_EXCEPTION.format(apiMethodName, str(ex)), ex, logsi=_logsi)
+
+        finally:
+
+            # trace.
+            _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
+
+
+    def PlayerSetShuffleMode(
+        self,
+        deviceId:str,
+        state:bool=False,
+        delay:float=0.00,
+        ) -> dict:
+        """
+        Set shuffle mode for the specified Spotify Connect device.
+
+        Args:
+            deviceId (str):
+                Spotify Connect device id of the target device.  
+                Example: `0d1841b0976bae2a3a310dd74c0f3df354899bc8`.  
+            state (bool):
+                The shuffle mode to set: 
+                - `True`  = Shuffle user's playback.
+                - `False` = Do not shuffle user's playback.
+                Default is False
+            delay (float):
+                Time delay (in seconds) to wait AFTER issuing the command to the player.  
+
+        Returns:
+            The connect-state command response dictionary (e.g. `{"ack_id": "..."}`).
+
+        Raises:
+            SpotifyWebApiError: 
+                If an error response is returned by Spotify Connect State API.
+            SpotifyApiError:
+                If request token processing fails (e.g. not found, unauthorized, etc).
+                If an unhandled exception occurs.
+        """
+        apiMethodName:str = "PlayerSetShuffleMode"
+        apiMethodParms:SIMethodParmListContext = None
+
+        try:
+
+            # trace.
+            apiMethodParms = _logsi.EnterMethodParmList(SILevel.Debug, apiMethodName)
+            apiMethodParms.AppendKeyValue("deviceId", deviceId)
+            apiMethodParms.AppendKeyValue("state", state)
+            _logsi.LogMethodParmList(SILevel.Verbose, MSG_PLAYER_CMD_REQUEST % apiMethodName, apiMethodParms)
+
+            # validations.
+            delay = validateDelay(delay, 0.25, 10)
+            if (state is None) or (not isinstance(state, bool)):
+                state = False
+
+            # build request body.
+            reqData:dict = \
+            {
+                "command":
+                {
+                    "endpoint": "set_shuffling_context",
+                    "value": state,
+                    "logging_params": {
+                        "page_instance_ids": [],
+                        "interaction_ids": [],
+                        "command_id": secrets.token_hex(16),
+                    }
+                }
+            }
+
+            # execute spotify connect state api request.
+            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, URL_PLAYER_COMMAND.format(fromDeviceId=deviceId, toDeviceId=deviceId))
+            msg.RequestHeaders["Content-Type"] = "application/json"
+            msg.RequestHeaders["Accept"] = "application/json"
+            msg.RequestJson = reqData
+            self.MakeRequest("POST", msg)
+
+            # process results.
+            _logsi.LogDictionary(SILevel.Verbose, MSG_PLAYER_CMD_RESPONSE % apiMethodName, msg.ResponseData, prettyPrint=True)
+
+            # give spotify time to process the change.
+            if delay > 0:
+                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
+                time.sleep(delay)
+
+            # return response to caller.
+            return msg.ResponseData
+
+        except SpotifyWebApiError: raise  # pass handled exceptions on thru
+        except SpotifyApiError: raise  # pass handled exceptions on thru
+        except Exception as ex:
+           
+            # format unhandled exception.
+            raise SpotifyApiError(SAAppMessages.UNHANDLED_EXCEPTION.format(apiMethodName, str(ex)), ex, logsi=_logsi)
+
+        finally:
+
+            # trace.
+            _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
+
+
+    def PlayerSkipNext(
+        self,
+        deviceId:str,
+        delay:float=0.00,
+        ) -> dict:
+        """
+        Skips to next track in the user's queue for the specified Spotify Connect device.
+
+        Args:
+            deviceId (str):
+                Spotify Connect device id of the target device.  
+                Example: `0d1841b0976bae2a3a310dd74c0f3df354899bc8`.  
+            delay (float):
+                Time delay (in seconds) to wait AFTER issuing the command to the player.
+
+        Returns:
+            The connect-state command response dictionary (e.g. `{"ack_id": "..."}`).
+
+        Raises:
+            SpotifyWebApiError: 
+                If an error response is returned by Spotify Connect State API.
+            SpotifyApiError:
+                If request token processing fails (e.g. not found, unauthorized, etc).
+                If an unhandled exception occurs.
+        """
+        apiMethodName:str = "PlayerSkipNext"
+        apiMethodParms:SIMethodParmListContext = None
+
+        try:
+
+            # trace.
+            apiMethodParms = _logsi.EnterMethodParmList(SILevel.Debug, apiMethodName)
+            apiMethodParms.AppendKeyValue("deviceId", deviceId)
+            _logsi.LogMethodParmList(SILevel.Verbose, MSG_PLAYER_CMD_REQUEST % apiMethodName, apiMethodParms)
+
+            # validations.
+            delay = validateDelay(delay, 0.25, 10)
+
+            # build request body.
+            reqData:dict = \
+            {
+                "command":
+                {
+                    "endpoint": "skip_next",
+                    "logging_params": {
+                        "page_instance_ids": [],
+                        "interaction_ids": [],
+                        "command_id": secrets.token_hex(16),
+                    }
+                }
+            }
+
+            # execute spotify connect state api request.
+            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, URL_PLAYER_COMMAND.format(fromDeviceId=deviceId, toDeviceId=deviceId))
+            msg.RequestHeaders["Content-Type"] = "application/json"
+            msg.RequestHeaders["Accept"] = "application/json"
+            msg.RequestJson = reqData
+            self.MakeRequest("POST", msg)
+
+            # process results.
+            _logsi.LogDictionary(SILevel.Verbose, MSG_PLAYER_CMD_RESPONSE % apiMethodName, msg.ResponseData, prettyPrint=True)
+
+            # give spotify time to process the change.
+            if delay > 0:
+                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % delay)
+                time.sleep(delay)
+
+            # return response to caller.
+            return msg.ResponseData
+
+        except SpotifyWebApiError: raise  # pass handled exceptions on thru
+        except SpotifyApiError: raise  # pass handled exceptions on thru
+        except Exception as ex:
+           
+            # format unhandled exception.
+            raise SpotifyApiError(SAAppMessages.UNHANDLED_EXCEPTION.format(apiMethodName, str(ex)), ex, logsi=_logsi)
+
+        finally:
+
+            # trace.
+            _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
+
+
+    def PlayerSkipPrevious(
+        self,
+        deviceId:str,
+        delay:float=0.00,
+        ) -> dict:
+        """
+        Skips to previous track in the user's queue for the specified Spotify Connect device.
+
+        Args:
+            deviceId (str):
+                Spotify Connect device id of the target device.  
+                Example: `0d1841b0976bae2a3a310dd74c0f3df354899bc8`.  
+            delay (float):
+                Time delay (in seconds) to wait AFTER issuing the command to the player.
+
+        Returns:
+            The connect-state command response dictionary (e.g. `{"ack_id": "..."}`).
+
+        Raises:
+            SpotifyWebApiError: 
+                If an error response is returned by Spotify Connect State API.
+            SpotifyApiError:
+                If request token processing fails (e.g. not found, unauthorized, etc).
+                If an unhandled exception occurs.
+        """
+        apiMethodName:str = "PlayerSkipPrevious"
+        apiMethodParms:SIMethodParmListContext = None
+
+        try:
+
+            # trace.
+            apiMethodParms = _logsi.EnterMethodParmList(SILevel.Debug, apiMethodName)
+            apiMethodParms.AppendKeyValue("deviceId", deviceId)
+            _logsi.LogMethodParmList(SILevel.Verbose, MSG_PLAYER_CMD_REQUEST % apiMethodName, apiMethodParms)
+
+            # validations.
+            delay = validateDelay(delay, 0.25, 10)
+
+            # build request body.
+            reqData:dict = \
+            {
+                "command":
+                {
+                    "endpoint": "skip_prev",
+                    "logging_params": {
+                        "page_instance_ids": [],
+                        "interaction_ids": [],
+                        "command_id": secrets.token_hex(16),
+                    }
+                }
+            }
+
+            # execute spotify connect state api request.
+            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, URL_PLAYER_COMMAND.format(fromDeviceId=deviceId, toDeviceId=deviceId))
+            msg.RequestHeaders["Content-Type"] = "application/json"
+            msg.RequestHeaders["Accept"] = "application/json"
+            msg.RequestJson = reqData
+            self.MakeRequest("POST", msg)
+
+            # process results.
+            _logsi.LogDictionary(SILevel.Verbose, MSG_PLAYER_CMD_RESPONSE % apiMethodName, msg.ResponseData, prettyPrint=True)
 
             # give spotify time to process the change.
             if delay > 0:
@@ -1250,7 +1888,7 @@ class SpotifyConnectStateAPI:
             apiMethodParms.AppendKeyValue("deviceIdFrom", deviceIdFrom)
             apiMethodParms.AppendKeyValue("play", play)
             apiMethodParms.AppendKeyValue("delay", delay)
-            _logsi.LogMethodParmList(SILevel.Verbose, "Spotify Connect State API transfer command", apiMethodParms)
+            _logsi.LogMethodParmList(SILevel.Verbose, "Spotify Connect State API transfer command: %s" % apiMethodName, apiMethodParms)
 
             # validations.
             delay = validateDelay(delay, 0.25, 10)
@@ -1281,7 +1919,7 @@ class SpotifyConnectStateAPI:
             self.MakeRequest("POST", msg)
 
             # process results.
-            _logsi.LogDictionary(SILevel.Verbose, "Spotify Connect State API transfer command response", msg.ResponseData, prettyPrint=True)
+            _logsi.LogDictionary(SILevel.Verbose, "Spotify Connect State API transfer command response: %s" % apiMethodName, msg.ResponseData, prettyPrint=True)
 
             # give spotify time to process the change.
             if delay > 0:
