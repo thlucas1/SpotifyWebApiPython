@@ -11196,12 +11196,6 @@ class SpotifyClient:
 
                     except SpotifyWebApiError as ex:
 
-                        # if we failed for a Soloist device, then give up on the activation immediately and fall
-                        # into the Spotify Connect Zeroconf activation process.
-                        # this can happen if the Soloist device has not been initially paired via a Spotify App.
-                        if (ex.Status == 404) and (scDevice.IsSoloist):
-                            break
-
                         # we will retry the command if http status was 410 or 404;
                         # anything else, give up on the activation and fall into the
                         # Spotify Connect Zeroconf activation process.
@@ -11209,6 +11203,18 @@ class SpotifyClient:
                         # 404 - Resource wasn't found, but it could be temporary.
                         if (ex.Status not in [410,404]):
                             break  # no retry
+
+                        # if we failed for a Soloist device, then give up on the activation immediately and fall
+                        # into the Spotify Connect Zeroconf activation process.
+                        # this can happen if the Soloist device has not been initially paired via a Spotify App.
+                        if (ex.Status == 404) and (scDevice.IsSoloist):
+                            break
+
+                        # if we failed for a Bose device, then give up on the activation immediately and fall
+                        # into the Spotify Connect Zeroconf activation process.
+                        # this can happen if the Bose device has been disconnected (e.g. Zeroconf resetUsers called).
+                        if (ex.Status == 404) and (scDevice.DeviceInfo.BrandDisplayName == "Bose"):
+                            break
 
                     except Exception as ex:
 

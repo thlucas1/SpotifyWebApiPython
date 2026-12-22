@@ -6,6 +6,10 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.308 ] - 2026/12/21
+
+  * Added better support for re-activation of Bose SoundTouch devices after a disconnect (e.g. Zeroconf `resetUsers`).
+
 ###### [ 1.0.307 ] - 2026/12/21
 
   * Added more commands to the Spotify Connect State API class.
