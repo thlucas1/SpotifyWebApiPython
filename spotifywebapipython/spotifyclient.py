@@ -229,6 +229,7 @@ class SpotifyClient:
         self._IsDisposed:bool = False
         self._Manager:PoolManager = manager
         self._PlayerLastPlayedInfo:PlayerLastPlayedInfo = None
+        self._SonosItemCache:dict = {}
         self._SpotifyConnectUsername:str = spotifyConnectUsername
         self._SpotifyConnectPassword:str = spotifyConnectPassword
         self._SpotifyConnectLoginId:str = spotifyConnectLoginId
@@ -9055,6 +9056,33 @@ class SpotifyClient:
             _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
 
 
+    def _GetSonosItem(self, uri:str, itemId:str, getItem) -> object:
+        """
+        Returns catalog details for the item a Sonos device is playing, calling the
+        Spotify Web API only for items that have not been looked up recently.
+
+        `PlayerLastPlayedInfo` cannot serve as the only cache here: it is not updated
+        by every caller of `GetPlayerPlaybackStateSonos`, nor while playback is paused,
+        which resulted in the same item being requested on every player state poll.
+        """
+        item = self._SonosItemCache.get(uri, None)
+        if item is None:
+
+            lastPlayed = self._PlayerLastPlayedInfo
+            if (lastPlayed) and (lastPlayed._Item) and (lastPlayed.Item.Uri == uri):
+                return lastPlayed.Item
+
+            item = getItem(itemId)
+
+            # don't cache empty results, so that they are retried.
+            if item.Id is not None:
+                if len(self._SonosItemCache) >= 32:
+                    self._SonosItemCache.pop(next(iter(self._SonosItemCache)), None)
+                self._SonosItemCache[uri] = item
+
+        return item
+
+
     def GetPlayerPlaybackStateSonos(
         self, 
         scDevice:SpotifyConnectDevice,
@@ -9152,10 +9180,7 @@ class SpotifyClient:
                 # get the episode data from spotify, as Sonos Soco data is incomplete.
                 # only refresh episode info if id has changed; otherwise, use last playing 
                 # item info (removes extra call to the Spotify Web API).
-                if (self._PlayerLastPlayedInfo) and (self._PlayerLastPlayedInfo._Item) and (self._PlayerLastPlayedInfo.Item.Uri == spotifyUri):
-                    episode:Episode = self._PlayerLastPlayedInfo.Item
-                else:
-                    episode:Episode = self.GetEpisode(spotifyId)
+                episode:Episode = self._GetSonosItem(spotifyUri, spotifyId, self.GetEpisode)
 
                 # load episode data.
                 playerState._CurrentlyPlayingType = SpotifyMediaTypes.EPISODE.value
@@ -9216,10 +9241,7 @@ class SpotifyClient:
                 # get the track data from spotify, as Sonos Soco data is incomplete.
                 # only refresh track info if id has changed; otherwise, use last playing
                 # item info (removes extra call to the Spotify Web API).
-                if (self._PlayerLastPlayedInfo) and (self._PlayerLastPlayedInfo._Item) and (self._PlayerLastPlayedInfo.Item.Uri == spotifyUri):
-                    track:Track = self._PlayerLastPlayedInfo.Item
-                else:
-                    track:Track = self.GetTrack(spotifyId)
+                track:Track = self._GetSonosItem(spotifyUri, spotifyId, self.GetTrack)
 
                 # load track data.
                 playerState._CurrentlyPlayingType = SpotifyMediaTypes.TRACK.value
