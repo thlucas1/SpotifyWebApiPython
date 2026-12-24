@@ -6,6 +6,10 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.309 ] - 2026/12/23
+
+  * Added better support for re-activation of Amazon devices that are in use for a different user account.
+
 ###### [ 1.0.308 ] - 2026/12/21
 
   * Added better support for re-activation of Bose SoundTouch devices after a disconnect (e.g. Zeroconf `resetUsers`).

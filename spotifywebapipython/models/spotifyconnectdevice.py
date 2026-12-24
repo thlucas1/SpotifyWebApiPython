@@ -129,6 +129,10 @@ class SpotifyConnectDevice():
     def IsAmazonDevice(self) -> bool:
         """ 
         True if the device is an Amazon device; otherwise, False.
+
+        Note that the device could be true Spotify Connect device, or it could be
+        an Amazon device that is registered via the Spotify Web API Player device list!
+        The player device list entry usually ends in `_amzn_N`.
         """
         if (isinstance(self._Id, str)):
 

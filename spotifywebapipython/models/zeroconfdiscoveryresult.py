@@ -1,4 +1,5 @@
 # our package imports.
+from ..const import ZEROCONF_SERVICETYPE_SPOTIFYCONNECT
 from ..sautils import export
 from .zeroconfproperty import ZeroconfProperty
 
@@ -254,6 +255,19 @@ class ZeroconfDiscoveryResult:
             return True
         return False
 
+
+    @property
+    def IsSpotifyConnectService(self) -> bool:
+        """ 
+        True if the device is registered as a Spotify Connect service via Zeroconf; 
+        otherwise, False.
+        """
+        result:bool = False
+        if (self._Key):
+            if (self._Key.find(ZEROCONF_SERVICETYPE_SPOTIFYCONNECT) > -1):
+                result = True
+        return result
+    
 
     @property
     def Key(self) -> str:

@@ -707,6 +707,7 @@ class ZeroconfConnect:
                 clientKey = ""
                 includeOriginDeviceInfo = True
                 tokenType = "auth_token"
+                versionOverride = "2.13.0" # override Spotify Connect Version info
 
                 # create client token generator class if we haven't already done so.
                 if self._SpotifyConnectStateAPI is None:
@@ -735,13 +736,42 @@ class ZeroconfConnect:
                 # get authorization_code access token.
                 token:str = self._GetSpotifyConnectAuthorizationCodeToken(info, loginId=loginId, audienceOverride=authInfo_ClientId, tokenDataArgs=tokData)
 
-                # override Spotify Connect Zeroconf verion.
-                versionOverride = "2.13.0" # override Spotify Connect Version info
-
                 # build soloist zeroconf addUser blob.
                 blobToken:bytes = _PbString(1, token)
                 blobBytes:bytes = _PbString(1, authInfo_ID) + _PbBytes(10, blobToken)
                 blob:str = b64encode(blobBytes).decode("utf-8")
+
+            # special processing for Amazon devices:
+            elif (infoBrandDisplayName in ["amazon"]):
+
+                # trace.
+                _logsi.LogVerbose("Spotify Connect token type is '%s' - using Spotify Desktop Player authentication token to connect: '%s' (ip=%s)" % ("Amazon Device: %s" % info.TokenType, info.RemoteName, self._HostIpAddress))
+
+                # validations.
+                if (loginId is None) or (not isinstance(loginId,str)):
+                    raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectLoginId"), logsi=_logsi)
+
+                # create credentials and builder objects.
+                # note that these objects are not used to generate the addUser blob; they are just used for base variables.
+                credentials:Credentials = Credentials(username or loginId, None, AuthenticationTypes.NOT_USED)
+                builder = BlobBuilder(credentials, info.DeviceId, info.PublicKey)
+
+                # set defaults used by token type "accesstoken".
+                # - set the clientKey value to null, as it is not used to encrypt / decrypt anything.
+                # - include origin device information in the addUser request.
+                # - set the tokenType to what is returned from the getInfo response.
+                clientKey = ""
+                includeOriginDeviceInfo = True
+                tokenType = "accesstoken"
+                versionOverride = "2.13.0" # override Spotify Connect Version info
+
+                # set extra token exchange request parameters.
+                tokData={
+                    "requested_token_type": "urn:ietf:params:oauth:token-type:access_token",
+                }
+
+                # get authorization_code access token.
+                blob:str = self._GetSpotifyConnectAuthorizationCodeToken(info, loginId=loginId, audienceOverride=info.ClientId, tokenDataArgs=tokData)
 
             # special processing for tokenType "authorization_code":
             elif info.TokenType == 'authorization_code':

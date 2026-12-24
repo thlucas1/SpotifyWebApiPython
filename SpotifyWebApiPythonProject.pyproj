@@ -450,6 +450,7 @@ PYTHONWARNINGS=always</Environment>
     <Content Include="research\Soloist\spotify_soloist_clienttoken_request.txt" />
     <Content Include="research\Soloist\spotify_soloist_notes.txt" />
     <Content Include="research\Soloist\soloist_wireshark_09.txt" />
+    <Content Include="research\Spotify Connect getInfo Responses\spotify_connect_amazon.txt" />
     <Content Include="research\Spotify Connect getInfo Responses\spotify_connect_marantz.txt" />
     <Content Include="research\Spotify Connect getInfo Responses\spotify_connect_bowers&amp;wilkins.txt" />
     <Content Include="research\Spotify Connect getInfo Responses\spotify_connect_samsung.txt" />

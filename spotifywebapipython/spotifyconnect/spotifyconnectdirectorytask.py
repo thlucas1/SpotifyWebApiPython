@@ -23,7 +23,7 @@ from .spotifyconnectzeroconfcastlistener import SpotifyConnectZeroconfCastListen
 from .spotifyconnectzeroconfcastmultizonecontrollerlistener import SpotifyConnectZeroconfCastMultiZoneControllerListener
 from .spotifyconnectzeroconfcastmultizonemanagerlistener import SpotifyConnectZeroconfCastMultiZoneManagerListener
 from .spotifyconnectdeviceeventargs import SpotifyConnectDeviceEventArgs
-from .spotifyconnectzeroconflistener import ZEROCONF_SERVICETYPE_SPOTIFYCONNECT, SpotifyConnectZeroconfListener
+from .spotifyconnectzeroconflistener import SpotifyConnectZeroconfListener
 from .spotifyconnectzeroconfcastcontroller import (
     APP_SPOTIFY,
     APP_SPOTIFY_CONNECT,
@@ -44,7 +44,8 @@ from spotifywebapipython.spotifymediatypes import SpotifyMediaTypes
 from spotifywebapipython.zeroconfapi import ZeroconfGetInfo, ZeroconfConnect, ZeroconfResponse
 from spotifywebapipython.const import (
     SONOS_MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE,
-    SONOS_MUSIC_SOURCE_SPOTIFY_CONNECT  
+    SONOS_MUSIC_SOURCE_SPOTIFY_CONNECT,
+    ZEROCONF_SERVICETYPE_SPOTIFYCONNECT
     )
 
 # get smartinspect logger reference; create a new session for this module name.

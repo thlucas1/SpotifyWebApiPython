@@ -4,7 +4,7 @@
 # constants are placed in this file if they are used across multiple files.
 # the only exception to this is for the VERSION constant, which is placed here for convenience.
 
-VERSION:str = "1.0.308"
+VERSION:str = "1.0.309"
 """ 
 Current version of the Spotify Client Python3 Library. 
 """
@@ -83,6 +83,11 @@ Sonos Music Source identifier: SPOTIFY_LOCAL_QUEUE
 SONOS_MUSIC_SOURCE_SPOTIFY_CONNECT:str = "SPOTIFY_CONNECT"
 """
 Sonos Music Source identifier: SPOTIFY_CONNECT
+"""
+
+ZEROCONF_SERVICETYPE_SPOTIFYCONNECT:str = "_spotify-connect._tcp.local."
+"""
+Spotify Connect Zeroconf service type identifier.
 """
 
 

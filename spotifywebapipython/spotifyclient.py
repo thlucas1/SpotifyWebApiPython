@@ -871,6 +871,84 @@ class SpotifyClient:
         msg.ResponseData = responseData
 
 
+    def _DisconnectAmazonDevice(
+        self,
+        scDevice:SpotifyConnectDevice,
+        ) -> None:
+        """
+        Reset the Spotify Connect user session for an Amazon device.
+
+        Args:
+            scDevice (SpotifyConnectDevice):
+                Spotify Connect device object.
+
+        Uses Spotify Connect Zeroconf addUser to reset the device since Amazon does not suppport 
+        the Spotify Connect Zeroconf `resetUsers` endpoint.  This seems to be what the Spotify 
+        Desktop App does, which will return http status 500; it then issues a subsequent call to 
+        Spotify Connect State API to transfer control to the device..
+        """
+        apiMethodName:str = '_DisconnectAmazonDevice'
+
+        try:
+
+            # trace.
+            _logsi.EnterMethod(SILevel.Debug, apiMethodName)
+            _logsi.LogVerbose("Issuing Disconnect to Amazon Spotify Connect device %s" % (scDevice.Title))
+
+            scDeviceAmzn:SpotifyConnectDevice = scDevice
+
+            # is this Amazon device registered via Spotify Connect zeroconf service definition?
+            # if the device is the Spotify Web API player device entry, then we need to find the
+            # device that is registered via Spotify Connect since it has a direct IP address to
+            # the device.  note that Spotify Web API player devices that are NOT registered via 
+            # Spotify Connect (usually) end in `_amzn_X`.
+            if (not scDevice.DiscoveryResult.IsSpotifyConnectService):
+
+                # find the Spotify Connect zeroconf service definition device entry.
+                devId = scDevice.Id
+                idx = devId.rfind("_amzn_")
+                if idx > 1:
+                    devId = devId[:idx]
+                    scDeviceAmzn = self._SpotifyConnectDirectory.GetDevice(devId, refreshDynamicDevices=False, raiseExceptionIfNotFound=False)
+                    if (scDeviceAmzn is None):
+                        scDeviceAmzn = scDevice
+
+            # create a ZeroconfConnect object to access the device.
+            # note that we are using the "HostIpAddress" property value here, with "Server" as a fallback.
+            # the "Server" property is an alias, which must be resolved via a DNS lookup under
+            # the covers and adds a significant delay (2-3 seconds!) to the activation time.
+            zconn:ZeroconfConnect = ZeroconfConnect(
+                scDeviceAmzn.DiscoveryResult.HostIpAddress, 
+                scDeviceAmzn.DiscoveryResult.HostIpPort, 
+                scDeviceAmzn.DiscoveryResult.SpotifyConnectCPath,
+                useSSL=False,
+                tokenStorageDir=self.TokenStorageDir,
+                tokenStorageFile=self.TokenStorageFile)
+            
+            # get the current Spotify Connect device info for the device.
+            # this is more to trace the device info in case we need to diagnose problems.
+            info:ZeroconfGetInfo = zconn.GetInformation()
+
+            # execute the Spotify Zeroconf API addUser request.
+            # this will (probably) fail with an http status 500, which is expected.
+            responseData:dict = zconn._ConnectAddUser(
+                scDeviceAmzn.DeviceInfo,
+                self._SpotifyConnectUsername, 
+                self._SpotifyConnectPassword, 
+                self._SpotifyConnectLoginId,
+                apiMethodName,
+                )
+
+        except Exception as ex:
+
+            pass  # ignore exceptions.
+
+        finally:
+        
+            # trace.
+            _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
+
+
     def _LoadConfigurationData(
         self, 
         dataKey:str,
@@ -11079,8 +11157,14 @@ class SpotifyClient:
 
             # is the device already active? if so, then we are done.
             if (scDevice.IsActiveDevice) and (isActiveDeviceSonosLocalQueue == False):
-                _logsi.LogVerbose("Spotify Connect device %s is already active; no need to re-activate" % (scDevice.Title))
-                return scDevice
+                if (scDevice.IsAmazonDevice) and (activateDevice):
+                    # if it's an Amaxon device then activate it if requested; we do this in case
+                    # the non-Spotify Connect registered device was selected, as there is no way
+                    # to determine if the active device is playing content for another user!
+                    pass
+                else:
+                    _logsi.LogVerbose("Spotify Connect device %s is already active; no need to re-activate" % (scDevice.Title))
+                    return scDevice
 
             # is the device in the player device list? if so, then it's ready to be selected.
             # note that if another user is controlling the device, then it will not be in the 
@@ -11179,6 +11263,7 @@ class SpotifyClient:
                 # wait for the device to become the active device.
                 loopTotalDelay:float = 0
                 LOOP_DELAY:float = 0.500
+                isAmazonDisconnectFirstTime:bool = True
                 while True:
 
                     try:
@@ -11215,6 +11300,14 @@ class SpotifyClient:
                         # this can happen if the Bose device has been disconnected (e.g. Zeroconf resetUsers called).
                         if (ex.Status == 404) and (scDevice.DeviceInfo.BrandDisplayName == "Bose"):
                             break
+
+                        # if we failed for an Amazon device, then we will try to disconnect the current user from 
+                        # the device; it then issues another call to Connect State API to transfer control after that.
+                        # this can happen if the Amazon device is under the control of another Amazon user account.
+                        if (scDevice.IsAmazonDevice) and (isAmazonDisconnectFirstTime):
+                            self._DisconnectAmazonDevice(scDevice)
+                            isAmazonDisconnectFirstTime = False   # only need to disconnect Amazon device 1 time.
+                            continue   # avoid delay and activation check; just retry the transfer again.
 
                     except Exception as ex:
 
@@ -11279,7 +11372,7 @@ class SpotifyClient:
 
             # store the currently active user of the device, in case we need to switch users later on.
             oldActiveUser:str = info.ActiveUser.lower()
-                
+
             # create a ZeroconfConnect object to access the device.
             # note that we are using the "HostIpAddress" property value here, with "Server" as a fallback.
             # the "Server" property is an alias, which must be resolved via a DNS lookup under

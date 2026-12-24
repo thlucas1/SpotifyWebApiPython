@@ -19,11 +19,6 @@ if (_logsi == None):
     _logsi = SIAuto.Si.AddSession(__name__, True)
 _logsi.SystemLogger = logging.getLogger(__name__)
 
-ZEROCONF_SERVICETYPE_SPOTIFYCONNECT:str = "_spotify-connect._tcp.local."
-"""
-Spotify Connect Zeroconf service type identifier.
-"""
-
 
 class SpotifyConnectZeroconfListener:
     """
