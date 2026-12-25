@@ -6,6 +6,10 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.310 ] - 2026/12/24
+
+  * Updated `SpotifyClient.GetPlayerPlaybackStateSonos` method to only call `GetTrack` / `GetEpisode` methods when the current playing uri has not previously been pulled from cached data.  This prevents an extra call to the Spotify Web API for track / episode / chapter information.  Thanks to `smenzer` for reporting this and offering suggestions to fix.
+
 ###### [ 1.0.309 ] - 2026/12/23
 
   * Added better support for re-activation of Amazon devices that are in use for a different user account.

@@ -85,6 +85,10 @@ SPOTIFY_DJ_PLAYLIST_ID = "37i9dqzf1eykqdzj48dyyq"
 
 SPOTIFY_ONLINE_LINK_PREFIX = "https://open.spotify.com"
 
+SPOTIFY_OBJECT_CACHE_MAX_CNT:int = 32
+""" Max number of items to keep in the SpotifyObjectCache (32 items). """
+
+
 # get smartinspect logger reference; create a new session for this module name.
 from smartinspectpython.siauto import SIAuto, SILevel, SISession, SIMethodParmListContext, SISourceId, SIColors
 import logging
@@ -221,7 +225,6 @@ class SpotifyClient:
         # initialize storage.
         self._AuthToken:SpotifyAuthToken = None
         self._AuthClient:AuthClient = None
-        self._CachedDataChapter:Chapter = None
         self._ConfigurationCache:dict = {}
         self._ConfigurationDataPath:str = None
         self._DefaultDeviceId:str = None
@@ -236,6 +239,7 @@ class SpotifyClient:
         self._SpotifyConnectDirectory:SpotifyConnectDirectoryTask = None
         self._SpotifyConnectDirectoryEnabled:bool = spotifyConnectDirectoryEnabled
         self._SpotifyConnectStateAPI:SpotifyConnectStateAPI = None
+        self._SpotifyObjectCache:dict = {}
         self._TokenStorageDir:str = tokenStorageDir
         self._TokenStorageFile:str = tokenStorageFile
         self._TokenUpdater:Callable = tokenUpdater
@@ -949,6 +953,61 @@ class SpotifyClient:
             _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
 
 
+    def _GetSpotifyObjectCacheItem(
+        self, 
+        uri:str, 
+        itemId:str, 
+        getMethod,
+        getMethodTitle:str=None,
+        ) -> object:
+            """
+            Returns cached Spotify catalog details for a specified URI if found, calling
+            the Spotify Web API only for items that have not been looked up recently.
+            A maximum of 32 items are kept in the cache.
+
+            Args:
+                uri (str):
+                    Spotify uri value, used as a key to the cache.
+                itemId (str):
+                    Spotify id portion of the uri value, used to call the `getMethod` function.
+                getMethod (function):
+                    Pointer to a function that is called to retrieve the specified Spotify
+                    uri object (e.g. `GetTrack`, `GetEpisode`, etc).
+                    If null, then method will not be called and a null object returned.
+                getMethodTitle (str):
+                    A description of the getMethod argument, used for tracing purposes.
+
+            Note that we will not use the `PlayerLastPlayedInfo` object, as it is not updated
+            by every caller of `GetPlayerPlaybackStateSonos`, nor while playback is paused.
+            """
+            # check for item in the cache.
+            item = self._SpotifyObjectCache.get(uri, None)
+
+            # if not found in the cache, then get it from Spotify Web API if a `getMethod`
+            # argument was specified
+            if (item is None):
+
+                # are we retrieving the data?
+                if (getMethod is not None):
+
+                    # yes - get info from Spotify Web API. 
+                    item = getMethod(itemId)
+
+                    # don't cache empty results, so that they are retried.
+                    if item.Id is not None:
+                        if len(self._SpotifyObjectCache) >= SPOTIFY_OBJECT_CACHE_MAX_CNT:
+                            self._SpotifyObjectCache.pop(next(iter(self._SpotifyObjectCache)), None)
+                        self._SpotifyObjectCache[uri] = item
+
+            else:
+
+                # trace.
+                _logsi.LogVerbose("Spotify object for uri \"%s\" was loaded from cached data; did not call Spotify Web API for \"%s\" function" % (uri, getMethodTitle))
+
+            # return object to caller.
+            return item
+
+
     def _LoadConfigurationData(
         self, 
         dataKey:str,
@@ -1190,7 +1249,7 @@ class SpotifyClient:
             # retrieve player last played info for the user from config data file.
             playerLastPlayedData:dict = self._LoadConfigurationData(f"{self._SpotifyConnectLoginId}/{CONFIG_DATA_KEY_PLAYERLASTPLAYEDINFO}", PlayerLastPlayedInfo())
             self._PlayerLastPlayedInfo = PlayerLastPlayedInfo.FromDictionary(playerLastPlayedData)
-            self._CachedDataChapter = None   # reset last played chapter info since we restarted.
+            self._SpotifyObjectCache = {}  # reset Spotify object cache.
 
             # create new Spotify Connect Directory instance.
             self._SpotifyConnectDirectory = SpotifyConnectDirectoryTask(self, self._ZeroconfClient, self._SpotifyConnectDiscoveryTimeout)
@@ -6757,12 +6816,18 @@ class SpotifyClient:
             if (ignoreResponseErrors is None):
                 ignoreResponseErrors = False
 
-            # is the chapter data cached?
-            if (self._CachedDataChapter) and (self._CachedDataChapter.Id == chapterId):
-                result = self._CachedDataChapter
+            # get chapter data from spotify object cache if present.
+            # we will formulate a temporary (non-spotify) uri to represent a cached chapter item.
+            # we do this, as the episode data returned from the chapter query does not contain `Show`
+            # context information, which is needed to establish context for audiobook playstates.
+            # this approach still allows us to cache the chapter data, but now it knows the difference
+            # between an episode uri that contains `Show` data and one that does not (e.g. chapter info only).
+            chapterUri:str = "spotify:chapter:%s" % chapterId
+            result:Chapter = self._GetSpotifyObjectCacheItem(chapterUri, chapterId, None, apiMethodName)
+            if result:
                 _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)
                 return result
-                
+               
             # ensure market was either supplied or implied; default if neither.
             market = self._ValidateMarket(market)
 
@@ -6789,8 +6854,11 @@ class SpotifyClient:
             # process results.
             result = Chapter(root=msg.ResponseData)
 
-            # cache the chapter info.
-            self._CachedDataChapter = result
+            # cache the chapter object
+            if result.Id is not None: # don't cache empty results, so that they are retried.
+                if len(self._SpotifyObjectCache) >= SPOTIFY_OBJECT_CACHE_MAX_CNT:
+                    self._SpotifyObjectCache.pop(next(iter(self._SpotifyObjectCache)), None)
+                self._SpotifyObjectCache[chapterUri] = result
         
             # trace.
             _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)
@@ -9150,12 +9218,8 @@ class SpotifyClient:
             if (spotifyType == SpotifyMediaTypes.EPISODE.value):
 
                 # get the episode data from spotify, as Sonos Soco data is incomplete.
-                # only refresh episode info if id has changed; otherwise, use last playing 
-                # item info (removes extra call to the Spotify Web API).
-                if (self._PlayerLastPlayedInfo) and (self._PlayerLastPlayedInfo._Item) and (self._PlayerLastPlayedInfo.Item.Uri == spotifyUri):
-                    episode:Episode = self._PlayerLastPlayedInfo.Item
-                else:
-                    episode:Episode = self.GetEpisode(spotifyId)
+                # get it from the cache if present; otherwise, get it from Spotify Web API.
+                episode:Episode = self._GetSpotifyObjectCacheItem(spotifyUri, spotifyId, self.GetEpisode, "GetEpisode")
 
                 # load episode data.
                 playerState._CurrentlyPlayingType = SpotifyMediaTypes.EPISODE.value
@@ -9214,12 +9278,8 @@ class SpotifyClient:
             elif (spotifyType == SpotifyMediaTypes.TRACK.value):
                     
                 # get the track data from spotify, as Sonos Soco data is incomplete.
-                # only refresh track info if id has changed; otherwise, use last playing
-                # item info (removes extra call to the Spotify Web API).
-                if (self._PlayerLastPlayedInfo) and (self._PlayerLastPlayedInfo._Item) and (self._PlayerLastPlayedInfo.Item.Uri == spotifyUri):
-                    track:Track = self._PlayerLastPlayedInfo.Item
-                else:
-                    track:Track = self.GetTrack(spotifyId)
+                # get it from the cache if present; otherwise, get it from Spotify Web API.
+                track:Track = self._GetSpotifyObjectCacheItem(spotifyUri, spotifyId, self.GetTrack, "GetTrack")
 
                 # load track data.
                 playerState._CurrentlyPlayingType = SpotifyMediaTypes.TRACK.value
