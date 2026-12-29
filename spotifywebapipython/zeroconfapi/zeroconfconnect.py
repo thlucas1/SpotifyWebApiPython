@@ -601,7 +601,6 @@ class ZeroconfConnect:
             # prepare values for parsing.
             infoBrandDisplayName:str = (info.BrandDisplayName or "").lower()
             infoModelDisplayName:str = (info.ModelDisplayName or "").lower()
-            infoClientID:str = (info.ClientId or "").lower()
             versionOverride:str = None
             loginIdOverride:str = None
 
@@ -655,8 +654,8 @@ class ZeroconfConnect:
                 # formulate the blob.
                 blob = builder.build()
             
-            # special processing for Spotify Soloist clients:
-            elif (infoClientID in ["334d00fed24f4e7b9abbe02ee28e0b5f"]):
+            # special processing for Spotify Soloist clients.
+            elif (info.IsSoloist):
 
                 # just in case we need to disable Spotify Soloist support.
                 # raise SpotifyWebApiError(404, "Spotify Soloist initial session has not been created for loginId \"%s\"; use an authorized Spotify App to connect to Soloist for this loginId first" % (loginId), apiMethodName, "Soloist Initial Session Not Created", _logsi)

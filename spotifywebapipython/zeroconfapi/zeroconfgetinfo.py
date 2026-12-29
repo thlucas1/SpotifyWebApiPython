@@ -2,6 +2,7 @@
 
 # our package imports.
 from ..sautils import export
+from ..const import SPOTIFY_SOLOIST_APP_CLIENT_ID
 from .zeroconfgetinfoalias import ZeroconfGetInfoAlias
 from .zeroconfgetinfodrmmediaformat import ZeroconfGetInfoDrmMediaFormat
 from .zeroconfresponse import ZeroconfResponse
@@ -312,16 +313,15 @@ class ZeroconfGetInfo(ZeroconfResponse):
     
 
     @property
-    def IsBrandSoloist(self) -> bool:
+    def IsSoloist(self) -> bool:
         """ 
-        Returns True if the device is a Spotify 'Soloist' branded device; otherwise, False.
+        Returns True if the device is a Spotify 'Soloist' device; otherwise, False.
         
-        Determination is made based upon the `BrandDisplayName` and `ModelDisplayName` property values.
+        Determination is made based upon the `ClientId` property value.
         """
         result:bool = False
-        if (isinstance(self._BrandDisplayName, str)) and (self._BrandDisplayName.lower().strip() == 'soloist'):
-            if (isinstance(self._ModelDisplayName, str)) and (self._ModelDisplayName.lower().strip() == 'soloist'):
-                result = True
+        if (isinstance(self._ClientId, str)) and (self._ClientId.lower() == SPOTIFY_SOLOIST_APP_CLIENT_ID):
+            result = True
         return result
     
 

@@ -4,7 +4,7 @@
 # constants are placed in this file if they are used across multiple files.
 # the only exception to this is for the VERSION constant, which is placed here for convenience.
 
-VERSION:str = "1.0.311"
+VERSION:str = "1.0.312"
 """ 
 Current version of the Spotify Client Python3 Library. 
 """
@@ -63,6 +63,11 @@ Spotify Desktop Application client display name (e.g. `Spotify Desktop App Clien
 SPOTIFY_DESKTOP_APP_CLIENT_ID:str = '65b708073fc0480ea92a077233ca87bd'
 """
 Spotify Desktop Application client id (e.g. `65b708073fc0480ea92a077233ca87bd`).
+"""
+
+SPOTIFY_SOLOIST_APP_CLIENT_ID:str = '334d00fed24f4e7b9abbe02ee28e0b5f'
+"""
+Spotify Soloist Application client id (e.g. `334d00fed24f4e7b9abbe02ee28e0b5f`).
 """
 
 SPOTIFYWEBAPIPYTHON_TOKEN_CACHE_FILE:str = 'SpotifyWebApiPython_tokens.json'

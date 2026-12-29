@@ -6,6 +6,10 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.312 ] - 2026/12/29
+
+  * Updated checks for identifying Spotify Soloist devices to use a clientId instead of the "soloist" brand name; specifically corrected the logic in the `ZeroconfGetInfo.IsSoloist` property.
+
 ###### [ 1.0.311 ] - 2026/12/29
 
   * Updated checks for identifying Spotify Soloist devices to use a clientId instead of the "soloist" brand name.

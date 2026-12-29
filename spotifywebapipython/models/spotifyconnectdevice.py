@@ -201,7 +201,7 @@ class SpotifyConnectDevice():
         True if the device is a Spotify Soloist device; otherwise, False.
         """
         if (self._DeviceInfo is not None):
-            return self._DeviceInfo.IsBrandSoloist
+            return self._DeviceInfo.IsSoloist
         return False
     
 
