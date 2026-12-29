@@ -956,57 +956,54 @@ class SpotifyClient:
     def _GetSpotifyObjectCacheItem(
         self, 
         uri:str, 
-        itemId:str, 
-        getMethod,
-        getMethodTitle:str=None,
         ) -> object:
             """
-            Returns cached Spotify catalog details for a specified URI if found, calling
-            the Spotify Web API only for items that have not been looked up recently.
+            Returns cached Spotify catalog details for a specified URI if found; otherwise, null.
+
+            Args:
+                uri (str):
+                    Spotify uri value, used as a key to the cache.
+            """
+            # check for item in the cache.
+            item = self._SpotifyObjectCache.get(uri, None)
+            if (item is not None):
+                _logsi.LogVerbose("Spotify object for uri \"%s\" was loaded from cached data" % uri)
+
+            # return object to caller.
+            return item
+
+
+    def _SetSpotifyObjectCacheItem(
+        self, 
+        uri:str, 
+        item:object, 
+        ) -> None:
+            """
+            Stores Spotify catalog objects to the cache, using it's URI as a key.
+
+            Spotify catalog objects should only be stored in the cache if they contain static
+            non-changing information (e.g. tracks, albums, chapters, etc). DO NOT store  
+            playlist objects in the cache, as associated track information can change!
+
             A maximum of 32 items are kept in the cache.
 
             Args:
                 uri (str):
                     Spotify uri value, used as a key to the cache.
-                itemId (str):
-                    Spotify id portion of the uri value, used to call the `getMethod` function.
-                getMethod (function):
-                    Pointer to a function that is called to retrieve the specified Spotify
-                    uri object (e.g. `GetTrack`, `GetEpisode`, etc).
-                    If null, then method will not be called and a null object returned.
-                getMethodTitle (str):
-                    A description of the getMethod argument, used for tracing purposes.
-
-            Note that we will not use the `PlayerLastPlayedInfo` object, as it is not updated
-            by every caller of `GetPlayerPlaybackStateSonos`, nor while playback is paused.
+                item (object):
+                    Spotify catalog object to store in the cache; the object must have an `Id`
+                    property exposed as well.
             """
-            # check for item in the cache.
-            item = self._SpotifyObjectCache.get(uri, None)
+            # if item id is empty, then we don't want to store the object!
+            if (item is not None) and (item.Id is not None): 
 
-            # if not found in the cache, then get it from Spotify Web API if a `getMethod`
-            # argument was specified
-            if (item is None):
-
-                # are we retrieving the data?
-                if (getMethod is not None):
-
-                    # yes - get info from Spotify Web API. 
-                    item = getMethod(itemId)
-
-                    # don't cache empty results, so that they are retried.
-                    if item.Id is not None:
-                        if len(self._SpotifyObjectCache) >= SPOTIFY_OBJECT_CACHE_MAX_CNT:
-                            self._SpotifyObjectCache.pop(next(iter(self._SpotifyObjectCache)), None)
-                        self._SpotifyObjectCache[uri] = item
-
-            else:
-
-                # trace.
-                _logsi.LogVerbose("Spotify object for uri \"%s\" was loaded from cached data; did not call Spotify Web API for \"%s\" function" % (uri, getMethodTitle))
-
-            # return object to caller.
-            return item
-
+                # only keep a specified number of objects in the cache.
+                if len(self._SpotifyObjectCache) >= SPOTIFY_OBJECT_CACHE_MAX_CNT:
+                    self._SpotifyObjectCache.pop(next(iter(self._SpotifyObjectCache)), None)
+    
+                # cache the spotify catalog object.
+                self._SpotifyObjectCache[uri] = item
+        
 
     def _LoadConfigurationData(
         self, 
@@ -3139,6 +3136,32 @@ class SpotifyClient:
             _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
 
 
+    def ClearSpotifyObjectCache(self) -> None:
+        """
+        Removes (clears) all items from the Spotify object cache.
+        """
+        apiMethodName:str = 'ClearSpotifyObjectCache'
+        
+        try:
+            
+            # trace.
+            _logsi.EnterMethod(SILevel.Debug, apiMethodName)
+            _logsi.LogVerbose("Clearing the Spotify object cache")
+                
+            # clear the cache.
+            self._SpotifyObjectCache.clear()
+                
+        except Exception as ex:
+            
+            # format unhandled exception.
+            raise SpotifyApiError(SAAppMessages.UNHANDLED_EXCEPTION.format(apiMethodName, str(ex)), ex, logsi=_logsi)
+
+        finally:
+        
+            # trace.
+            _logsi.LeaveMethod(SILevel.Debug, apiMethodName)
+
+
     def ClearPlaylistItems(
         self, 
         playlistId:str
@@ -3684,19 +3707,29 @@ class SpotifyClient:
                 else:
                     raise SpotifyApiError(SAAppMessages.ARGUMENT_REQUIRED_ERROR % (apiMethodName, 'albumId'), logsi=_logsi)
 
-            # build spotify web api request parameters.
-            urlParms:dict = {}
-            if market is not None:
-                urlParms['market'] = market
+            # get data from spotify object cache if present.
+            cachedUri:str = SpotifyTypePrefixes.ALBUM + albumId
+            result = self._GetSpotifyObjectCacheItem(cachedUri)
 
-            # execute spotify web api request.
-            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/albums/{id}'.format(id=albumId))
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
-            msg.UrlParameters = urlParms
-            self.MakeRequest('GET', msg)
+            # if data not found in the cache, then get it from Spotify.
+            if (result is None):
 
-            # process results.
-            result = Album(root=msg.ResponseData)
+                # build spotify web api request parameters.
+                urlParms:dict = {}
+                if market is not None:
+                    urlParms['market'] = market
+
+                # execute spotify web api request.
+                msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/albums/{id}'.format(id=albumId))
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
+                msg.UrlParameters = urlParms
+                self.MakeRequest('GET', msg)
+
+                # process results.
+                result = Album(root=msg.ResponseData)
+        
+                # store spotify catalog object to the cache.
+                self._SetSpotifyObjectCacheItem(cachedUri, result)
         
             # trace.
             _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)
@@ -4460,13 +4493,23 @@ class SpotifyClient:
                 else:
                     raise SpotifyApiError(SAAppMessages.ARGUMENT_REQUIRED_ERROR % (apiMethodName, 'artistId'), logsi=_logsi)
 
-            # execute spotify web api request.
-            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/artists/{id}'.format(id=artistId))
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
-            self.MakeRequest('GET', msg)
+            # get data from spotify object cache if present.
+            cachedUri:str = SpotifyTypePrefixes.ARTIST + artistId
+            result = self._GetSpotifyObjectCacheItem(cachedUri)
 
-            # process results.
-            result = Artist(root=msg.ResponseData)
+            # if data not found in the cache, then get it from Spotify.
+            if (result is None):
+
+                # execute spotify web api request.
+                msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/artists/{id}'.format(id=artistId))
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
+                self.MakeRequest('GET', msg)
+
+                # process results.
+                result = Artist(root=msg.ResponseData)
+        
+                # store spotify catalog object to the cache.
+                self._SetSpotifyObjectCacheItem(cachedUri, result)
         
             # trace.
             _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)
@@ -5602,20 +5645,30 @@ class SpotifyClient:
                 else:
                     raise SpotifyApiError(SAAppMessages.ARGUMENT_REQUIRED_ERROR % (apiMethodName, 'audiobookId'), logsi=_logsi)
 
-            # build spotify web api request parameters.
-            urlParms:dict = {}
-            if market is not None:
-                urlParms['market'] = market
+            # get data from spotify object cache if present.
+            cachedUri:str = SpotifyTypePrefixes.AUDIOBOOK + audiobookId
+            result = self._GetSpotifyObjectCacheItem(cachedUri)
 
-            # execute spotify web api request.
-            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/audiobooks/{id}'.format(id=audiobookId))
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
-            msg.UrlParameters = urlParms
-            self.MakeRequest('GET', msg)
+            # if data not found in the cache, then get it from Spotify.
+            if (result is None):
 
-            # process results.
-            result = Audiobook(root=msg.ResponseData)
+                # build spotify web api request parameters.
+                urlParms:dict = {}
+                if market is not None:
+                    urlParms['market'] = market
+
+                # execute spotify web api request.
+                msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/audiobooks/{id}'.format(id=audiobookId))
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
+                msg.UrlParameters = urlParms
+                self.MakeRequest('GET', msg)
+
+                # process results.
+                result = Audiobook(root=msg.ResponseData)
         
+                # store spotify catalog object to the cache.
+                self._SetSpotifyObjectCacheItem(cachedUri, result)
+
             # trace.
             _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)
             return result
@@ -6816,18 +6869,6 @@ class SpotifyClient:
             if (ignoreResponseErrors is None):
                 ignoreResponseErrors = False
 
-            # get chapter data from spotify object cache if present.
-            # we will formulate a temporary (non-spotify) uri to represent a cached chapter item.
-            # we do this, as the episode data returned from the chapter query does not contain `Show`
-            # context information, which is needed to establish context for audiobook playstates.
-            # this approach still allows us to cache the chapter data, but now it knows the difference
-            # between an episode uri that contains `Show` data and one that does not (e.g. chapter info only).
-            chapterUri:str = "spotify:chapter:%s" % chapterId
-            result:Chapter = self._GetSpotifyObjectCacheItem(chapterUri, chapterId, None, apiMethodName)
-            if result:
-                _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)
-                return result
-               
             # ensure market was either supplied or implied; default if neither.
             market = self._ValidateMarket(market)
 
@@ -6839,26 +6880,35 @@ class SpotifyClient:
                 else:
                     raise SpotifyApiError(SAAppMessages.ARGUMENT_REQUIRED_ERROR % (apiMethodName, 'chapterId'), logsi=_logsi)
 
-            # build spotify web api request parameters.
-            urlParms:dict = {}
-            if market is not None:
-                urlParms['market'] = market
+            # get chapter data from spotify object cache if present.
+            # we will formulate a temporary (non-spotify) uri to represent a cached chapter item.
+            # we do this, as the episode data returned from the chapter query does not contain `Show`
+            # context information, which is needed to establish context for audiobook playstates.
+            # this approach still allows us to cache the chapter data, but now it knows the difference
+            # between an episode uri that contains `Show` data and one that does not (e.g. chapter info only).
+            cachedUri:str = SpotifyTypePrefixes.CHAPTER + chapterId
+            result = self._GetSpotifyObjectCacheItem(cachedUri)
 
-            # execute spotify web api request.
-            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/chapters/{id}'.format(id=chapterId))
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
-            msg.UrlParameters = urlParms
-            msg.IgnoreResponseErrors = ignoreResponseErrors
-            self.MakeRequest('GET', msg)
+            # if data not found in the cache, then get it from Spotify.
+            if (result is None):
+               
+                # build spotify web api request parameters.
+                urlParms:dict = {}
+                if market is not None:
+                    urlParms['market'] = market
 
-            # process results.
-            result = Chapter(root=msg.ResponseData)
+                # execute spotify web api request.
+                msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/chapters/{id}'.format(id=chapterId))
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
+                msg.UrlParameters = urlParms
+                msg.IgnoreResponseErrors = ignoreResponseErrors
+                self.MakeRequest('GET', msg)
 
-            # cache the chapter object
-            if result.Id is not None: # don't cache empty results, so that they are retried.
-                if len(self._SpotifyObjectCache) >= SPOTIFY_OBJECT_CACHE_MAX_CNT:
-                    self._SpotifyObjectCache.pop(next(iter(self._SpotifyObjectCache)), None)
-                self._SpotifyObjectCache[chapterUri] = result
+                # process results.
+                result = Chapter(root=msg.ResponseData)
+
+                # store spotify catalog object to the cache.
+                self._SetSpotifyObjectCacheItem(cachedUri, result)
         
             # trace.
             _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)
@@ -7302,19 +7352,29 @@ class SpotifyClient:
                 else:
                     raise SpotifyApiError(SAAppMessages.ARGUMENT_REQUIRED_ERROR % (apiMethodName, 'episodeId'), logsi=_logsi)
 
-            # build spotify web api request parameters.
-            urlParms:dict = {}
-            if market is not None:
-                urlParms['market'] = market
+            # get data from spotify object cache if present.
+            cachedUri:str = SpotifyTypePrefixes.EPISODE + episodeId
+            result = self._GetSpotifyObjectCacheItem(cachedUri)
 
-            # execute spotify web api request.
-            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/episodes/{id}'.format(id=episodeId))
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
-            msg.UrlParameters = urlParms
-            self.MakeRequest('GET', msg)
+            # if data not found in the cache, then get it from Spotify.
+            if (result is None):
 
-            # process results.
-            result = Episode(root=msg.ResponseData)
+                # build spotify web api request parameters.
+                urlParms:dict = {}
+                if market is not None:
+                    urlParms['market'] = market
+
+                # execute spotify web api request.
+                msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/episodes/{id}'.format(id=episodeId))
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
+                msg.UrlParameters = urlParms
+                self.MakeRequest('GET', msg)
+
+                # process results.
+                result = Episode(root=msg.ResponseData)
+        
+                # store spotify catalog object to the cache.
+                self._SetSpotifyObjectCacheItem(cachedUri, result)
         
             # trace.
             _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)
@@ -9218,8 +9278,7 @@ class SpotifyClient:
             if (spotifyType == SpotifyMediaTypes.EPISODE.value):
 
                 # get the episode data from spotify, as Sonos Soco data is incomplete.
-                # get it from the cache if present; otherwise, get it from Spotify Web API.
-                episode:Episode = self._GetSpotifyObjectCacheItem(spotifyUri, spotifyId, self.GetEpisode, "GetEpisode")
+                episode:Episode = self.GetEpisode(spotifyId)
 
                 # load episode data.
                 playerState._CurrentlyPlayingType = SpotifyMediaTypes.EPISODE.value
@@ -9278,8 +9337,7 @@ class SpotifyClient:
             elif (spotifyType == SpotifyMediaTypes.TRACK.value):
                     
                 # get the track data from spotify, as Sonos Soco data is incomplete.
-                # get it from the cache if present; otherwise, get it from Spotify Web API.
-                track:Track = self._GetSpotifyObjectCacheItem(spotifyUri, spotifyId, self.GetTrack, "GetTrack")
+                track:Track = self.GetTrack(spotifyId)
 
                 # load track data.
                 playerState._CurrentlyPlayingType = SpotifyMediaTypes.TRACK.value
@@ -9761,26 +9819,43 @@ class SpotifyClient:
 
             # if excluding playlist item information, then just return the basic fields.
             if (excludeItems == True):
+
                 _logsi.LogVerbose("Items will be excluded from the PlayList object returned")
                 fields = "collaborative,description,external_urls,href,id,images,name,owner,public,snapshotId,type,uri,followers"
 
-            # build spotify web api request parameters.
-            urlParms:dict = {}
-            if market is not None:
-                urlParms['market'] = market
-            if fields is not None:
-                urlParms['fields'] = fields
-            if additionalTypes is not None:
-                urlParms['additional_types'] = additionalTypes
+                # get data from spotify object cache if present.
+                cachedUri:str = SpotifyTypePrefixes.PLAYLIST + playlistId
+                result = self._GetSpotifyObjectCacheItem(cachedUri)
 
-            # execute spotify web api request.
-            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/playlists/{id}'.format(id=playlistId))
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
-            msg.UrlParameters = urlParms
-            self.MakeRequest('GET', msg)
+            # if data not found in the cache, then get it from Spotify.
+            # note that this check really only applies if excluding playlist item information;
+            # if we are NOT excluding playlist item data, then we will always get data from Spotify, 
+            # as playlist item data can change frequently.
+            if (result is None):
 
-            # process results.
-            result = Playlist(root=msg.ResponseData)
+                # build spotify web api request parameters.
+                urlParms:dict = {}
+                if market is not None:
+                    urlParms['market'] = market
+                if fields is not None:
+                    urlParms['fields'] = fields
+                if additionalTypes is not None:
+                    urlParms['additional_types'] = additionalTypes
+
+                # execute spotify web api request.
+                msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/playlists/{id}'.format(id=playlistId))
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
+                msg.UrlParameters = urlParms
+                self.MakeRequest('GET', msg)
+
+                # process results.
+                result = Playlist(root=msg.ResponseData)
+
+                # were playlist items excluded from the results?
+                if (excludeItems == True):
+
+                    # store spotify catalog object to the cache.
+                    self._SetSpotifyObjectCacheItem(cachedUri, result)
         
             # trace.
             _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)
@@ -10541,20 +10616,30 @@ class SpotifyClient:
                 else:
                     raise SpotifyApiError(SAAppMessages.ARGUMENT_REQUIRED_ERROR % (apiMethodName, 'showId'), logsi=_logsi)
 
-            # build spotify web api request parameters.
-            urlParms:dict = {}
-            if market is not None:
-                urlParms['market'] = market
+            # get data from spotify object cache if present.
+            cachedUri:str = SpotifyTypePrefixes.SHOW + showId
+            result = self._GetSpotifyObjectCacheItem(cachedUri)
 
-            # execute spotify web api request.
-            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/shows/{id}'.format(id=showId))
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
-            msg.UrlParameters = urlParms
-            self.MakeRequest('GET', msg)
+            # if data not found in the cache, then get it from Spotify.
+            if (result is None):
 
-            # process results.
-            result = Show(root=msg.ResponseData)
+                # build spotify web api request parameters.
+                urlParms:dict = {}
+                if market is not None:
+                    urlParms['market'] = market
+
+                # execute spotify web api request.
+                msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/shows/{id}'.format(id=showId))
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
+                msg.UrlParameters = urlParms
+                self.MakeRequest('GET', msg)
+
+                # process results.
+                result = Show(root=msg.ResponseData)
         
+                # store spotify catalog object to the cache.
+                self._SetSpotifyObjectCacheItem(cachedUri, result)
+
             # trace.
             _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)
             return result
@@ -11760,11 +11845,6 @@ class SpotifyClient:
             # ensure we have a market value, in order to return track relinking (e.g. `linked_from`) data.
             market = self._ValidateMarket(market, forceReturnValue=True)
 
-            # build spotify web api request parameters.
-            urlParms:dict = { }
-            if market is not None:
-                urlParms['market'] = market
-                
             # if trackId not specified, then return currently playing track id value.
             if (trackId is None) or (len(trackId.strip()) == 0):
                 uri = self.GetPlayerNowPlayingUri(SpotifyMediaTypes.TRACK.value)
@@ -11773,14 +11853,29 @@ class SpotifyClient:
                 else:
                     raise SpotifyApiError(SAAppMessages.ARGUMENT_REQUIRED_ERROR % (apiMethodName, 'trackId'), logsi=_logsi)
 
-            # execute spotify web api request.
-            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/tracks/{id}'.format(id=trackId))
-            msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
-            msg.UrlParameters = urlParms
-            self.MakeRequest('GET', msg)
+            # get data from spotify object cache if present.
+            cachedUri:str = SpotifyTypePrefixes.TRACK + trackId
+            result = self._GetSpotifyObjectCacheItem(cachedUri)
 
-            # process results.
-            result = Track(root=msg.ResponseData)
+            # if data not found in the cache, then get it from Spotify.
+            if (result is None):
+
+                # build spotify web api request parameters.
+                urlParms:dict = { }
+                if market is not None:
+                    urlParms['market'] = market
+                
+                # execute spotify web api request.
+                msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, '/tracks/{id}'.format(id=trackId))
+                msg.RequestHeaders[self.AuthToken.HeaderKey] = self.AuthToken.HeaderValue
+                msg.UrlParameters = urlParms
+                self.MakeRequest('GET', msg)
+
+                # process results.
+                result = Track(root=msg.ResponseData)
+
+                # store spotify catalog object to the cache.
+                self._SetSpotifyObjectCacheItem(cachedUri, result)
         
             # trace.
             _logsi.LogObject(SILevel.Verbose, TRACE_METHOD_RESULT_TYPE % (apiMethodName, type(result).__name__), result, excludeNonPublic=True)

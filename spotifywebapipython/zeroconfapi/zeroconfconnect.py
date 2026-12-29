@@ -601,6 +601,7 @@ class ZeroconfConnect:
             # prepare values for parsing.
             infoBrandDisplayName:str = (info.BrandDisplayName or "").lower()
             infoModelDisplayName:str = (info.ModelDisplayName or "").lower()
+            infoClientID:str = (info.ClientId or "").lower()
             versionOverride:str = None
             loginIdOverride:str = None
 
@@ -654,8 +655,8 @@ class ZeroconfConnect:
                 # formulate the blob.
                 blob = builder.build()
             
-            # special processing for Spotify Soloist client:
-            elif (infoModelDisplayName in ["soloist"]):
+            # special processing for Spotify Soloist clients:
+            elif (infoClientID in ["334d00fed24f4e7b9abbe02ee28e0b5f"]):
 
                 # just in case we need to disable Spotify Soloist support.
                 # raise SpotifyWebApiError(404, "Spotify Soloist initial session has not been created for loginId \"%s\"; use an authorized Spotify App to connect to Soloist for this loginId first" % (loginId), apiMethodName, "Soloist Initial Session Not Created", _logsi)
@@ -666,34 +667,33 @@ class ZeroconfConnect:
                 # validations.
                 if (loginId is None) or (not isinstance(loginId,str)):
                     raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_ACTIVATE_CREDENTIAL_REQUIRED % ("SpotifyConnectLoginId"), logsi=_logsi)
+                if (info.AuthInfo is None) or (not isinstance(loginId,str)) or (info.AuthInfo.strip() == ""):
+                    raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_SOLOIST_AUTHINFO_REQUIRED % (info.RemoteNameOrAlias, info.ClientId), logsi=_logsi)
 
                 # add headers.
                 reqHeaders["User-Agent"] = "Spotify/131302972 Win32_x86_64/0 (PC desktop)"
                 reqHeaders['Accept-Encoding'] = 'gzip'
 
-                # was authorization info supplied?
-                if (info.AuthInfo is not None):
+                # parse the authorization information protobuf response.
+                authInfoBytes:bytes = b64decode(info.AuthInfo)
+                fields:dict = _PbDecode(authInfoBytes)
+                _logsi.LogDictionary(SILevel.Verbose, "Spotify Soloist getInfo.AuthInfo (protobuf fields)", fields, prettyPrint=True)
 
-                    # parse the getInfo.authInfo protobuf response.
-                    authInfoBytes:bytes = b64decode(info.AuthInfo)
-                    fields:dict = _PbDecode(authInfoBytes)
-                    _logsi.LogDictionary(SILevel.Verbose, "Spotify Soloist getInfo.AuthInfo (protobuf fields)", fields, prettyPrint=True)
+                # we are expecting 3 fields; it's a problem if not!
+                if (3 not in fields):
+                    raise SpotifyApiError("Spotify getInfo.authInfo response did not contain the expected number of protobuf fields")
 
-                    # we are expecting 3 fields; it's a problem if not!
-                    if (3 not in fields):
-                        raise SpotifyApiError("Spotify getInfo.authInfo response did not contain the expected number of protobuf fields")
+                # parse protobuf authInfo data.
+                authInfo_ID:str = fields[1].decode('utf-8')         # soloist authinfo key
+                authInfo_ClientId:str = fields[2].decode('utf-8')   # soloist client_id, used in token exchange request
 
-                    # parse protobuf authInfo data.
-                    authInfo_ID:str = fields[1].decode('utf-8')         # soloist authinfo key
-                    authInfo_ClientId:str = fields[2].decode('utf-8')   # soloist client_id, used in token exchange request
-
-                    # parse the granted details from the protobuf fields response.
-                    field3:dict = _PbDecode(fields[3])
-                    _logsi.LogDictionary(SILevel.Verbose, "Spotify Soloist getInfo.AuthInfo (protobuf fields3)", field3, prettyPrint=True)
-                    field3_1:dict = _PbDecode(field3[1])
-                    _logsi.LogDictionary(SILevel.Verbose, "Spotify Soloist getInfo.AuthInfo (protobuf fields3_1)", field3_1, prettyPrint=True)
-                    authInfo_DPop_JKT:str = field3_1[1].decode('utf-8')          # used in token exchange request
-                    authInfo_Code_Challenge:str = field3_1[2].decode('utf-8')    # used in token exchange request
+                # parse the granted details from the protobuf fields response.
+                field3:dict = _PbDecode(fields[3])
+                _logsi.LogDictionary(SILevel.Verbose, "Spotify Soloist getInfo.AuthInfo (protobuf fields3)", field3, prettyPrint=True)
+                field3_1:dict = _PbDecode(field3[1])
+                _logsi.LogDictionary(SILevel.Verbose, "Spotify Soloist getInfo.AuthInfo (protobuf fields3_1)", field3_1, prettyPrint=True)
+                authInfo_DPop_JKT:str = field3_1[1].decode('utf-8')          # used in token exchange request
+                authInfo_Code_Challenge:str = field3_1[2].decode('utf-8')    # used in token exchange request
 
                 # create credentials and builder objects.
                 # note that these objects are not used to generate the addUser blob; they are just used for base variables.

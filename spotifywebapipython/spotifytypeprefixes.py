@@ -23,6 +23,14 @@ class SpotifyTypePrefixes(StrEnum):
     It is loaded from our API so that the type of item can be determined programatically.
     """
 
+    CHAPTER = "spotify:chapter:"
+    """
+    Audiobook Chapter media type.
+
+    This value is not part of the Spotify Web API specification.
+    It is loaded from our API so that the type of item can be determined programatically.
+    """
+
     EPISODE = "spotify:episode:"
     """
     Episode media type.

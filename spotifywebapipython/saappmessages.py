@@ -75,6 +75,11 @@ class SAAppMessages:
     SAM1005E - The \"%s\" configuration option was not supplied, which is required in order to reactivate a Spotify Connect device.
     """
        
+    MSG_SPOTIFY_SOLOIST_AUTHINFO_REQUIRED:str = "SAM1006E - Spotify Soloist authorization information is missing from Spotify Connect Zeroconf results for device \"%s (%s)\"."
+    """
+    SAM1006E - Spotify Soloist authorization information is missing from Spotify Connect Zeroconf results for device \"%s (%s)\".
+    """
+       
     MSG_SPOTIFY_DEPRECATED_ENDPOINT_20241127:str = "SAM1010E - The \"%s\" endpoint has been deprecated by Spotify without prior notice as of November 27th 2024, and the supporting functionality is no longer available."
     """
     SAM1010E - The \"%s\" endpoint has been deprecated by Spotify without prior notice as of November 27th 2024, and the supporting functionality is no longer available.

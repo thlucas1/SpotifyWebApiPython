@@ -6,6 +6,11 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.311 ] - 2026/12/29
+
+  * Updated checks for identifying Spotify Soloist devices to use a clientId instead of the "soloist" brand name.
+  * Updated `SpotifyClient` to retrieve more types of static catalog data from the memory cache.  This will save on calls made to the Spotify Web API to retrieve static catalog data, hopefully avoiding 429 rate-limit errors.
+
 ###### [ 1.0.310 ] - 2026/12/24
 
   * Updated `SpotifyClient.GetPlayerPlaybackStateSonos` method to only call `GetTrack` / `GetEpisode` methods when the current playing uri has not previously been pulled from cached data.  This prevents an extra call to the Spotify Web API for track / episode / chapter information.  Thanks to `smenzer` for reporting this and offering suggestions to fix.
