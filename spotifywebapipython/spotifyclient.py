@@ -875,56 +875,61 @@ class SpotifyClient:
         msg.ResponseData = responseData
 
 
-    def _DisconnectAmazonDevice(
+    def _DisconnectZeroconfDeviceByAddUser(
         self,
         scDevice:SpotifyConnectDevice,
         ) -> None:
         """
-        Reset the Spotify Connect user session for an Amazon device.
+        Reset the Spotify Connect user session for a Spotify Connect Zeroconf device by issuing
+        a call to Zeroconf `addUser` endpoint.  This is used for devices that do not support 
+        the `resetUsers` endpoint.
 
         Args:
             scDevice (SpotifyConnectDevice):
                 Spotify Connect device object.
 
-        Uses Spotify Connect Zeroconf addUser to reset the device since Amazon does not suppport 
+        Uses Spotify Connect Zeroconf `addUser` to reset the device if it does not suppport 
         the Spotify Connect Zeroconf `resetUsers` endpoint.  This seems to be what the Spotify 
         Desktop App does, which will return http status 500; it then issues a subsequent call to 
         Spotify Connect State API to transfer control to the device..
         """
-        apiMethodName:str = '_DisconnectAmazonDevice'
+        apiMethodName:str = '_DisconnectZeroconfDeviceByAddUser'
 
         try:
 
             # trace.
             _logsi.EnterMethod(SILevel.Debug, apiMethodName)
-            _logsi.LogVerbose("Issuing Disconnect to Amazon Spotify Connect device %s" % (scDevice.Title))
+            _logsi.LogVerbose("Issuing Disconnect (via addUser) to Spotify Connect device %s" % (scDevice.Title))
 
-            scDeviceAmzn:SpotifyConnectDevice = scDevice
+            scDeviceTarget:SpotifyConnectDevice = scDevice
 
-            # is this Amazon device registered via Spotify Connect zeroconf service definition?
-            # if the device is the Spotify Web API player device entry, then we need to find the
-            # device that is registered via Spotify Connect since it has a direct IP address to
-            # the device.  note that Spotify Web API player devices that are NOT registered via 
-            # Spotify Connect (usually) end in `_amzn_X`.
-            if (not scDevice.DiscoveryResult.IsSpotifyConnectService):
+            # special processing for Amazon devices.
+            if scDevice.IsAmazonDevice:
 
-                # find the Spotify Connect zeroconf service definition device entry.
-                devId = scDevice.Id
-                idx = devId.rfind("_amzn_")
-                if idx > 1:
-                    devId = devId[:idx]
-                    scDeviceAmzn = self._SpotifyConnectDirectory.GetDevice(devId, refreshDynamicDevices=False, raiseExceptionIfNotFound=False)
-                    if (scDeviceAmzn is None):
-                        scDeviceAmzn = scDevice
+                # is this Amazon device registered via Spotify Connect zeroconf service definition?
+                # if the device is the Spotify Web API player device entry, then we need to find the
+                # device that is registered via Spotify Connect since it has a direct IP address to
+                # the device.  note that Spotify Web API player devices that are NOT registered via 
+                # Spotify Connect (usually) end in `_amzn_X`.
+                if (not scDevice.DiscoveryResult.IsSpotifyConnectService):
+
+                    # find the Spotify Connect zeroconf service definition device entry.
+                    devId = scDevice.Id
+                    idx = devId.rfind("_amzn_")
+                    if idx > 1:
+                        devId = devId[:idx]
+                        scDeviceTarget = self._SpotifyConnectDirectory.GetDevice(devId, refreshDynamicDevices=False, raiseExceptionIfNotFound=False)
+                        if (scDeviceTarget is None):
+                            scDeviceTarget = scDevice
 
             # create a ZeroconfConnect object to access the device.
             # note that we are using the "HostIpAddress" property value here, with "Server" as a fallback.
             # the "Server" property is an alias, which must be resolved via a DNS lookup under
             # the covers and adds a significant delay (2-3 seconds!) to the activation time.
             zconn:ZeroconfConnect = ZeroconfConnect(
-                scDeviceAmzn.DiscoveryResult.HostIpAddress, 
-                scDeviceAmzn.DiscoveryResult.HostIpPort, 
-                scDeviceAmzn.DiscoveryResult.SpotifyConnectCPath,
+                scDeviceTarget.DiscoveryResult.HostIpAddress, 
+                scDeviceTarget.DiscoveryResult.HostIpPort, 
+                scDeviceTarget.DiscoveryResult.SpotifyConnectCPath,
                 useSSL=False,
                 tokenStorageDir=self.TokenStorageDir,
                 tokenStorageFile=self.TokenStorageFile)
@@ -936,7 +941,7 @@ class SpotifyClient:
             # execute the Spotify Zeroconf API addUser request.
             # this will (probably) fail with an http status 500, which is expected.
             responseData:dict = zconn._ConnectAddUser(
-                scDeviceAmzn.DeviceInfo,
+                scDeviceTarget.DeviceInfo,
                 self._SpotifyConnectUsername, 
                 self._SpotifyConnectPassword, 
                 self._SpotifyConnectLoginId,
@@ -11286,19 +11291,27 @@ class SpotifyClient:
             scActiveDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.GetActiveDevice(refresh=False)
             if (scActiveDevice) and (scActiveDevice.IsSonos):
 
-                # if the active device is a Sonos device, and it's playing something on the 
-                # SPOTIFY_LOCAL_QUEUE, then we need to pause it's playback as BOTH it and the 
-                # new device could play Spotify content at the same time.
+                # for Sonos, we need to determine if the Spotify Local Queue is in use or not.
+                # if so, then we will do some extra work later to switch to a Spotify Connect
+                # user session (if possible).
                 playerPlayStateSonos:PlayerPlayState = self.GetPlayerPlaybackStateSonos(scActiveDevice)
                 if (playerPlayStateSonos) and (playerPlayStateSonos.DeviceMusicSource == SONOS_MUSIC_SOURCE_SPOTIFY_LOCAL_QUEUE):
+
                     isActiveDeviceSonosLocalQueue = True
-                    try:
-                        _logsi.LogVerbose("Spotify Local Queue is active on Sonos device %s; pausing playback on the device" % (scActiveDevice.Title))
-                        sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scActiveDevice)
-                        sonosPlayer.pause()
-                    except Exception as ex:
-                        # ignore exceptions, since this is a convenience call to pause the player.
-                        pass
+
+                    # if the active device is a Sonos device, and it's playing something on the 
+                    # SPOTIFY_LOCAL_QUEUE, then we need to pause it's playback as BOTH it and the 
+                    # new device could play Spotify content at the same time.
+                    # we only need to pause if the FROM and TO devices are different.
+                    if (scDevice.Id != scActiveDevice.Id):
+                        try:
+                            _logsi.LogVerbose("Spotify Local Queue is active on Sonos device %s; pausing playback on the device" % (scActiveDevice.Title))
+                            sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scActiveDevice)
+                            sonosPlayer.pause()
+                        except Exception as ex:
+                            # ignore exceptions, since this is a convenience call to pause the player.
+                            pass
+
 
             # is the device already active? if so, then we are done.
             if (scDevice.IsActiveDevice) and (isActiveDeviceSonosLocalQueue == False):
@@ -11396,6 +11409,7 @@ class SpotifyClient:
             if (self._HasSpotifyDesktopPlayerAuthToken):
 
                 deviceIdFrom:str = None 
+                maxWaitTryCount:int = 0
 
                 # get the currently active player device.
                 # we will pass this to the transfer command so that it can pause the from device
@@ -11405,24 +11419,33 @@ class SpotifyClient:
                 if (scActiveDevice):
                     deviceIdFrom = scActiveDevice.Id
 
+                # for Sonos devices, only wait for activation 1 time before giving up.  this will
+                # result in a forced zeroconf disconnect, and the transfer playback retried.
+                # if Sonos is playing on the local queue, then force a disconnect before trying to activate.
+                if (scDevice.IsSonos):
+                    _logsi.LogVerbose("Sonos device detected; waiting a minimal amount of time before forcing a Spotify Connect Zeroconf disconnect for device: %s" % (scDevice.Title))
+                    maxWaitTryCount = 1
+                    if (isActiveDeviceSonosLocalQueue):
+                        self._DisconnectZeroconfDeviceByAddUser(scDevice)
+
                 # wait for the device to become the active device.
                 loopTotalDelay:float = 0
                 LOOP_DELAY:float = 0.500
-                isAmazonDisconnectFirstTime:bool = True
+                isDisconnectFirstTime:bool = True
                 while True:
 
                     try:
 
                         _logsi.LogVerbose("Activating device via Spotify Connect State API for device: %s" % (scDevice.Title))
                         self._SpotifyConnectStateAPI.Transfer(scDevice.Id, deviceIdFrom=deviceIdFrom, play=playOnActivate)
-                        scDevice = self._WaitForActiveDevice(scDevice, verifyTimeout, raiseExceptionOnTimeout=True)
+                        scDevice = self._WaitForActiveDevice(scDevice, verifyTimeout, raiseExceptionOnTimeout=True, maxWaitTryCount=maxWaitTryCount)
 
-                        # for some reason, Sonos devices stutter when the `Transfer(play=resume)` is specified.
-                        # note that `Transfer(play=pause)` cannot be used, as the player stays paused.
-                        # pausing the player via the `PlayerPause` gets rid of that (dunno why - it just works).
-                        if (scDevice.IsSonos):
-                            _logsi.LogVerbose("Pausing device via Spotify Connect State API for device: %s" % (scDevice.Title))
-                            self._SpotifyConnectStateAPI.PlayerPause(scDevice.Id)
+                        # # for some reason, Sonos devices stutter when the `Transfer(play=resume)` is specified.
+                        # # note that `Transfer(play=pause)` cannot be used, as the player stays paused.
+                        # # pausing the player via the `PlayerPause` gets rid of that (dunno why - it just works).
+                        # if (scDevice.IsSonos):
+                        #     _logsi.LogVerbose("Pausing device via Spotify Connect State API for device: %s" % (scDevice.Title))
+                        #     self._SpotifyConnectStateAPI.PlayerPause(scDevice.Id)
 
                     except SpotifyWebApiError as ex:
 
@@ -11431,8 +11454,15 @@ class SpotifyClient:
                         # Spotify Connect Zeroconf activation process.
                         # 410 - The requested resource existed but has been permanently removed.
                         # 404 - Resource wasn't found, but it could be temporary.
+                        # 403 Forbidden - The server understood the request, but is refusing to fulfill it.  
                         if (ex.Status not in [410,404]):
-                            break  # no retry
+
+                            # if return status is forbidden, then pass the exception on thru since the
+                            # server is refusing to fulfill the request.
+                            if (ex.Status == 403):
+                                raise
+
+                            break  # no retry; fall into the Spotify Connect Zeroconf activation process.
 
                         # if we failed for a Soloist device, then give up on the activation immediately and fall
                         # into the Spotify Connect Zeroconf activation process.
@@ -11449,9 +11479,18 @@ class SpotifyClient:
                         # if we failed for an Amazon device, then we will try to disconnect the current user from 
                         # the device; it then issues another call to Connect State API to transfer control after that.
                         # this can happen if the Amazon device is under the control of another Amazon user account.
-                        if (scDevice.IsAmazonDevice) and (isAmazonDisconnectFirstTime):
-                            self._DisconnectAmazonDevice(scDevice)
-                            isAmazonDisconnectFirstTime = False   # only need to disconnect Amazon device 1 time.
+                        if (scDevice.IsAmazonDevice) and (isDisconnectFirstTime):
+                            self._DisconnectZeroconfDeviceByAddUser(scDevice)
+                            isDisconnectFirstTime = False   # only need to disconnect Amazon device 1 time.
+                            continue   # avoid delay and activation check; just retry the transfer again.
+
+                        # if we failed for a Sonos device, then we will try to disconnect the current user from 
+                        # the device; it then issues another call to Connect State API to transfer control after that.
+                        # this can happen if the Sonos device is under the control of another Sonos user account or
+                        # using the local queue.
+                        if (scDevice.IsSonos) and (isDisconnectFirstTime):
+                            self._DisconnectZeroconfDeviceByAddUser(scDevice)
+                            isDisconnectFirstTime = False   # only need to disconnect Amazon device 1 time.
                             continue   # avoid delay and activation check; just retry the transfer again.
 
                     except Exception as ex:
@@ -11608,6 +11647,7 @@ class SpotifyClient:
         scDevice:SpotifyConnectDevice,
         verifyTimeout:float=5.0,
         raiseExceptionOnTimeout:bool=False,
+        maxWaitTryCount:int=0,
         ) -> bool:
         """
         Waits for the device to enter the Spotify Web API player device list, or
@@ -11628,6 +11668,10 @@ class SpotifyClient:
                 Default is 0.25; value range is 0 - 10.
             raiseExceptionOnTimeout (bool):
                 True to raise an exception if the verifyTimeout period was reached; otherwise, False.
+            maxWaitTryCount (int):
+                Maximum number of times to wait for a device to become active in the Spotify Connect
+                device list, or zero to disable Sonos verify processing.
+                Default is 0.
                 
         Returns:
             A `SpotifyConnectDevice` object,if one could be resolved.
@@ -11644,6 +11688,7 @@ class SpotifyClient:
         Note that if using Spotify Desktop Player authentication token, the device will not appear 
         as the active device until AFTER the transfer playback endpoint has been called!
         """
+        waitTryCount:int = 0
         loopTotalDelay:float = 0
         LOOP_DELAY:float = 0.350
         while True:
@@ -11652,6 +11697,7 @@ class SpotifyClient:
             _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE % LOOP_DELAY)
             time.sleep(LOOP_DELAY)
             loopTotalDelay = loopTotalDelay + LOOP_DELAY
+            waitTryCount = waitTryCount + 1
 
             # refresh the player device list, and return the active device.
             scActiveDevice:SpotifyConnectDevice = self._SpotifyConnectDirectory.RefreshDynamicDevices()
@@ -11680,6 +11726,10 @@ class SpotifyClient:
                 _logsi.LogVerbose("Spotify Connect device %s is now in the available device list; device found (by Name) within %f seconds of Connect" % (scDevice.Title, loopTotalDelay))
                 scDevice = scPlayerDevice
                 break
+
+            # for Sonos devices
+            if (maxWaitTryCount > 0) and (waitTryCount >= maxWaitTryCount):
+                raise SpotifyWebApiError(404, "Timed out waiting for device %s to activate; we will force a disconnect, and try activating again" % scDevice.Title, "", "Wait Try Count Exceeded")
                         
             # only check so many times before we give up;
             # we will keep checking until we find the device, or we exceed the verifyTimeout value.

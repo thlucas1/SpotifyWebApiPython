@@ -6,6 +6,12 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.313 ] - 2026/12/31
+
+  * Updated device connect code to handle Sonos transfer playback when using the Sonos `SPOTIFY_LOCAL_QUEUE` music source; prior to this fix, transfer playback failed in certain circumstances when the Sonos Spotify Local Queue was in use.
+  * Updated `SpotifyConnectDevices.GetDeviceList` to filter out duplicate device names, which can occur when aliases are used (e.g. Amazon Echo Dot, etc).
+  * Added code to resolve a Spotify Connect device name by a Sonos group member name.
+
 ###### [ 1.0.312 ] - 2026/12/29
 
   * Updated checks for identifying Spotify Soloist devices to use a clientId instead of the "soloist" brand name; specifically corrected the logic in the `ZeroconfGetInfo.IsSoloist` property.

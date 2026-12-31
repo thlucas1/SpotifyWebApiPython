@@ -1430,6 +1430,27 @@ class SpotifyConnectDirectoryTask(threading.Thread):
                     _logsi.LogObject(SILevel.Verbose, "Spotify Player device %s was found in the Spotify Connect Devices collection (by Name)" % (scDevice.Title), scDevice, excludeNonPublic=True)
                     return copy.deepcopy(scDevice)
 
+                # if we have Sonos devices, then check if the value is part of a group; 
+                # if so, return the device for the Sonos group coordinator.
+                sonosPlayer:SoCo = next(iter(self._SonosPlayers.values()), None)
+                if (sonosPlayer):
+                    valueCmp:str = (value or "").lower()
+
+                    # retrieve all groups on the network.
+                    # the `all_groups` property of ANY SoCo player contains info for all Sonos groups 
+                    # in the household, so we only need to process the first Sonos player.
+                    groups = sonosPlayer.all_groups
+                    for group in groups:
+                        groupCoordinatorPlayerName:str = group.coordinator.player_name
+                        for member in group.members:
+                            if ((member.player_name or "").lower() == valueCmp):
+                                scDevice = self._SpotifyConnectDevices.GetDeviceByName(groupCoordinatorPlayerName)
+                                if (scDevice is not None):
+                                    _logsi.LogObject(SILevel.Verbose, "Spotify Player device %s was found in the Spotify Connect Devices collection (by Sonos Group Member Name \"%s\")" % (scDevice.Title, member.player_name), scDevice, excludeNonPublic=True)
+                                    return copy.deepcopy(scDevice)
+                                else:
+                                    _logsi.LogVerbose("Sonos group coordinator player name \"%s\" was not found in the Spotify Connect Devices collection" % (groupCoordinatorPlayerName))
+
                 # is there an active player device?
                 if (scActiveDevice is not None):
 
@@ -1560,7 +1581,6 @@ class SpotifyConnectDirectoryTask(threading.Thread):
         ) -> SoCo:
         """ 
         Returns the Sonos Controller instance for the specified Spotify Connect device.
-        Returns the Sonos player instance for the specified Spotify Connect Sonos device.
         
         Args:
             device (SpotifyConnectDevice):

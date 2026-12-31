@@ -4,7 +4,7 @@ import random
 import secrets
 import threading
 import time
-#from urllib.parse import urlencode
+from urllib.parse import urlencode
 from urllib3 import PoolManager, HTTPResponse
 
 # our package imports.
@@ -31,7 +31,7 @@ from spotifywebapipython.const import (
 )
 
 # get smartinspect logger reference; create a new session for this module name.
-from smartinspectpython.siauto import SIAuto, SILevel, SISession, SIMethodParmListContext 
+from smartinspectpython.siauto import SIAuto, SILevel, SISession, SIMethodParmListContext, SIColors
 import logging
 _logsi:SISession = SIAuto.Si.GetSession(__name__)
 if (_logsi == None):
@@ -242,13 +242,17 @@ class SpotifyConnectStateAPI:
             # just raise a new exception with the non-JSON response data.
             raise SpotifyWebApiError(response.status, responseUTF8, msg.MethodName, response.reason, _logsi)
             
+        CONST_ERROR_CODE:str = 'error_code'
+        CONST_ERROR_DESCRIPTION:str = 'error_description'
         CONST_ERROR_TYPE:str = 'error_type'
         CONST_MESSAGE:str = 'message'
         CONST_REASON:str = 'reason'
 
         errCode:str = None
         errMessage:str = None
-        
+        errDesc:str = None
+        errReason:str = None
+
         if responseData is None:
             
             # if response is not in the 2xx range then it's an error, even
@@ -285,13 +289,21 @@ class SpotifyConnectStateAPI:
                 # example errors:
                 # {'error_type': 'DEVICE_NOT_FOUND', 'message': 'Device not found, from edgeproxy'}
                 # {'error_type': 'COMMAND_FAILED', 'message': 'Command failed'}
+                # {'error_code': '2', 'error_description': 'playback_error', 'reasons': []}
 
                 # get error details.
                 errCode = response.status
                 errType = responseData.get(CONST_ERROR_TYPE, None)
+                errDesc = responseData.get(CONST_ERROR_DESCRIPTION, None)
+                errMsgCode = responseData.get(CONST_ERROR_CODE, None)
                 errMsg = responseData.get(CONST_MESSAGE, None)
                 errReason = responseData.get(CONST_REASON, None)
                 errMessage = "%s - %s" % (errType or "", errMsg or "")
+
+                # if error_code was present, then format common error details.
+                if (errMsgCode) and (errDesc):
+                    errType = "ERROR_CODE_%s" % errMsgCode
+                    errMessage = "%s - %s" % (errType or "", errDesc or "")
 
                 # does json response contain error details?
                 if (errType is not None):
@@ -670,34 +682,28 @@ class SpotifyConnectStateAPI:
                 # call the appropriate poolmanager request method.
                 if msg.HasUrlParameters:
                 
-                    # TODO account for this request type if needed.
-                    pass
-
-                    # # add querystring parameters to url; if url already has a partial parm
-                    # # string (e.g. has a '?xxx=...') then use the append separator (e.g. '...&xxx=...').
-                    # urlQS:str = urlencode(msg.UrlParameters)
-                    # urlParmSep:str = '?'
-                    # if (url.find('?') > 0):
-                    #     urlParmSep = '&'
-                    # url = url + urlParmSep + urlQS
+                    # add querystring parameters to url; if url already has a partial parm
+                    # string (e.g. has a '?xxx=...') then use the append separator (e.g. '...&xxx=...').
+                    urlQS:str = urlencode(msg.UrlParameters)
+                    urlParmSep:str = '?'
+                    if (url.find('?') > 0):
+                        urlParmSep = '&'
+                    url = url + urlParmSep + urlQS
                 
-                    # _logsi.LogDictionary(SILevel.Verbose, "SpotifyConnectStateAPI http request: (with urlparms)", msg.UrlParameters, prettyPrint=True)
-                    # response = self._Manager.request_encode_url(method, url, headers=msg.RequestHeaders)
+                    _logsi.LogDictionary(SILevel.Verbose, "SpotifyConnectStateAPI http request: (with urlparms)", msg.UrlParameters, prettyPrint=True)
+                    response = self._Manager.request_encode_url(method, url, headers=msg.RequestHeaders)
                 
                 elif msg.HasRequestData:
 
-                    # TODO account for this request type if needed.
-                    pass
+                    if msg.IsRequestDataEncoded:
 
-                    # if msg.IsRequestDataEncoded:
-
-                    #     _logsi.LogText(SILevel.Verbose, "SpotifyConnectStateAPI http request: (with body encoded)", msg.RequestData)
-                    #     response = self._Manager.request(method, url, body=msg.RequestData, headers=msg.RequestHeaders)
+                        _logsi.LogText(SILevel.Verbose, "SpotifyConnectStateAPI http request: (with body encoded)", msg.RequestData)
+                        response = self._Manager.request(method, url, body=msg.RequestData, headers=msg.RequestHeaders)
                    
-                    # else:
+                    else:
 
-                    #     _logsi.LogDictionary(SILevel.Verbose, "SpotifyConnectStateAPI http request: (with body)", msg.RequestData, prettyPrint=True)
-                    #     response = self._Manager.request_encode_body(method, url, fields=msg.RequestData, headers=msg.RequestHeaders, encode_multipart=False)
+                        _logsi.LogDictionary(SILevel.Verbose, "SpotifyConnectStateAPI http request: (with body)", msg.RequestData, prettyPrint=True)
+                        response = self._Manager.request_encode_body(method, url, fields=msg.RequestData, headers=msg.RequestHeaders, encode_multipart=False)
                                     
                 elif msg.HasRequestJson:
 
@@ -712,14 +718,11 @@ class SpotifyConnectStateAPI:
                 
                 else:
 
-                    # TODO account for this request type if needed.
-                    pass
-
-                    # _logsi.LogDictionary(SILevel.Verbose, "SpotifyConnectStateAPI http request: (no body)", msg.RequestData, prettyPrint=True)
-                    # response = self._Manager.request(method, url, headers=msg.RequestHeaders)
+                    _logsi.LogDictionary(SILevel.Verbose, "SpotifyConnectStateAPI http request: (no body)", msg.RequestData, prettyPrint=True)
+                    response = self._Manager.request(method, url, headers=msg.RequestHeaders)
 
                 # TEST TODO - simulate http response for testing purposes.
-                # _logsi.LogWarning("*** TEST TODO - SpotifyClient MakeRequest forced HTTPResponse for testing!", colorValue=SIColors.Red)
+                # _logsi.LogWarning("*** TEST TODO - SpotifyConnectStateAPI MakeRequest forced HTTPResponse for testing!", colorValue=SIColors.Red)
                 # response = HTTPResponse(
                 #     status=429,
                 #     reason="Too Many Requests (TEST)",
@@ -745,56 +748,45 @@ class SpotifyConnectStateAPI:
                 # request for a specified number of tries with a small wait period in between.
                 if (response.status in [503,504]):
 
-                    # TODO add code to account for these status codes
-                    pass
+                    # only retry so many times before we give up;
+                    if (loopTotalDelay >= LOOP_TIMEOUT):
+                        raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_WEB_API_RETRY_TIMEOUT % (loopTotalDelay), None, logsi=_logsi)
 
-                    # # only retry so many times before we give up;
-                    # if (loopTotalDelay >= LOOP_TIMEOUT):
-                    #     raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_WEB_API_RETRY_TIMEOUT % (loopTotalDelay), None, logsi=_logsi)
+                    # trace.
+                    _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_CONNECT_STATE_API_RETRY_RESPONSE_STATUS % (response.status, response.reason), colorValue=SIColors.Red)
 
-                    # # trace.
-                    # _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_CONNECT_STATE_API_RETRY_RESPONSE_STATUS % (response.status, response.reason), colorValue=SIColors.Red)
-
-                    # # wait just a bit between requests.
-                    # _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_WEB_API_RETRY_REQUEST_DELAY % (LOOP_DELAY))
-                    # time.sleep(LOOP_DELAY)
-                    # loopTotalDelay = loopTotalDelay + LOOP_DELAY
+                    # wait just a bit between requests.
+                    _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_WEB_API_RETRY_REQUEST_DELAY % (LOOP_DELAY))
+                    time.sleep(LOOP_DELAY)
+                    loopTotalDelay = loopTotalDelay + LOOP_DELAY
 
                 # check for temporary server responses:
                 # - 401: Access token missing
                 # - 403: Player command failed: Premium required
                 elif (response.status in [401,403]):
 
-                    # TODO add code to account for these status codes
-                    pass
+                    # is this a temporary response?
+                    if (response.data is not None) and (len(response.data) > 0):
+                        data = "" + response.data.decode('utf-8').lower()
+                        if (data.find("access token missing") > -1) \
+                        or (data.find("premium required") > -1):
+                            # only retry so many times before we give up;
+                            if (loopTotalDelay >= LOOP_TIMEOUT):
+                                raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_WEB_API_RETRY_TIMEOUT % (loopTotalDelay), None, logsi=_logsi)
 
-                    # # Spotify made some sort of change in their API on 2026/07/20 that is not recognizing 
-                    # # a valid access token that is passed!  The same request can be passed through after a 
-                    # # slight delay successfully, which indicates it's a problem on the Spotify side.  
-                    # # This logic will retry the request a few times in a row, before giving up.
+                            # trace.
+                            _logsi.LogString(SILevel.Verbose, "SpotifyConnectStateAPI http response [%s]: '%s' (string)" % (response.status, response.reason), data)
+                            _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_CONNECT_STATE_API_RETRY_RESPONSE_STATUS % (response.status, response.reason), colorValue=SIColors.Red)
 
-                    # # is this a temporary response?
-                    # if (response.data is not None) and (len(response.data) > 0):
-                    #     data = "" + response.data.decode('utf-8').lower()
-                    #     if (data.find("access token missing") > -1) \
-                    #     or (data.find("premium required") > -1):
-                    #         # only retry so many times before we give up;
-                    #         if (loopTotalDelay >= LOOP_TIMEOUT):
-                    #             raise SpotifyApiError(SAAppMessages.MSG_SPOTIFY_WEB_API_RETRY_TIMEOUT % (loopTotalDelay), None, logsi=_logsi)
+                            # wait just a bit between requests.
+                            _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_WEB_API_RETRY_REQUEST_DELAY % (LOOP_DELAY))
+                            time.sleep(LOOP_DELAY)
+                            loopTotalDelay = loopTotalDelay + LOOP_DELAY
+                        else:
+                            break  # otherwise, break out of retry loop and process response.
 
-                    #         # trace.
-                    #         _logsi.LogString(SILevel.Verbose, "SpotifyConnectStateAPI http response [%s]: '%s' (string)" % (response.status, response.reason), data)
-                    #         _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_CONNECT_STATE_API_RETRY_RESPONSE_STATUS % (response.status, response.reason), colorValue=SIColors.Red)
-
-                    #         # wait just a bit between requests.
-                    #         _logsi.LogVerbose(SAAppMessages.MSG_SPOTIFY_WEB_API_RETRY_REQUEST_DELAY % (LOOP_DELAY))
-                    #         time.sleep(LOOP_DELAY)
-                    #         loopTotalDelay = loopTotalDelay + LOOP_DELAY
-                    #     else:
-                    #         break  # otherwise, break out of retry loop and process response.
-
-                    # else:
-                    #     break  # otherwise, break out of retry loop and process response.                  
+                    else:
+                        break  # otherwise, break out of retry loop and process response.                  
 
                 else:
 
@@ -1912,7 +1904,7 @@ class SpotifyConnectStateAPI:
             }
 
             # execute spotify connect state api request.
-            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, URL_CONNECT_TRANSFER.format(fromDeviceId=deviceId, toDeviceId=deviceId))
+            msg:SpotifyApiMessage = SpotifyApiMessage(apiMethodName, URL_CONNECT_TRANSFER.format(fromDeviceId=deviceIdFrom, toDeviceId=deviceId))
             msg.RequestHeaders["Content-Type"] = "application/json"
             msg.RequestHeaders["Accept"] = "application/json"
             msg.RequestJson = reqData
