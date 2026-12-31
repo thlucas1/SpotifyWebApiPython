@@ -370,6 +370,9 @@ class SpotifyConnectDevices():
         """
         result:list[Device] = []
         
+        # names that are already used by devices without aliases.
+        remoteNames:set[str] = { (item.DeviceInfo.RemoteName or "").lower() for item in self._Items }
+
         # process all discovered devices.
         scDevice:SpotifyConnectDevice
         for scDevice in self._Items:
@@ -381,20 +384,15 @@ class SpotifyConnectDevices():
             device = Device()
             device.Type = info.DeviceType
                 
-            # are aliases being used (RemoteName is null if so)?
-            if info.RemoteName is None:
-                    
-                # if aliases are defined, then use the alias details.
-                infoAlias:ZeroconfGetInfoAlias
-                for infoAlias in info.Aliases:
-                    device.Id = infoAlias.Id
-                    device.Name = infoAlias.Name
+            # the RemoteName value is empty (or not present) if device aliases are in use;
+            # in that case, the display name is defined in the aliases.
+            device.Id = info.DeviceId
+            device.Name = info.RemoteNameOrAlias or ""
 
-            else:
-
-                # if no aliases then use the remote name and id.
-                device.Id = info.DeviceId
-                device.Name = info.RemoteName
+            # do not list an alias if another device has the same name (e.g. Amazon Echo), as
+            # `GetDeviceByName` would always select the other device.
+            if (not info.RemoteName) and (device.Name != "") and (device.Name.lower() in remoteNames):
+                continue
                 
             # append device to results.
             result.append(device)
