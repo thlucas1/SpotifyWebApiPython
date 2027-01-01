@@ -11312,10 +11312,19 @@ class SpotifyClient:
                         except Exception as ex:
                             # ignore exceptions, since this is a convenience call to pause the player.
                             pass
+
+                    elif (self._HasSpotifyDesktopPlayerAuthToken):
+
+                        # if Spotify Desktop Player authentication token is defined, then we will honor the
+                        # device activation request; this allows you to switch from playing content on the 
+                        # Sonos Local Queue to using the Spotify Connect user session.
+                        pass
+
                     else:
 
-                        # if FROM and TO devices are the same, then no need to re-activate since its
-                        # a Sonos device.
+                        # if Spotify Desktop Player authentication token is NOT defined, then there is
+                        # no need to re-activate since FROM and TO devices are the same; it would fail
+                        # anyway, since there is no Desktop Player authentication token configured.
                         _logsi.LogVerbose("Sonos device %s is already active; no need to re-activate" % (scDevice.Title))
                         return scDevice
 

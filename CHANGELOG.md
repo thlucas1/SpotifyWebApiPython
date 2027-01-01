@@ -6,6 +6,10 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.315 ] - 2027/01/01
+
+  * Fixed a bug in `SpotifyClient.GetSpotifyConnectDevice` that was causing Sonos playback transfer to fail if the Sonos Local Queue was in use.
+
 ###### [ 1.0.314 ] - 2027/01/01
 
   * Fixed a bug in `PlayerMediaPlayContext` that was introduced with a previous fix that was causing the Sonos Local Queue to be bypassed if shuffle was enabled.
