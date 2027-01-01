@@ -6,6 +6,10 @@ Change are listed in reverse chronological order (newest to oldest).
 
 <span class="changelog">
 
+###### [ 1.0.314 ] - 2027/01/01
+
+  * Fixed a bug in `PlayerMediaPlayContext` that was introduced with a previous fix that was causing the Sonos Local Queue to be bypassed if shuffle was enabled.
+
 ###### [ 1.0.313 ] - 2026/12/31
 
   * Updated device connect code to handle Sonos transfer playback when using the Sonos `SPOTIFY_LOCAL_QUEUE` music source; prior to this fix, transfer playback failed in certain circumstances when the Sonos Spotify Local Queue was in use.

@@ -11299,11 +11299,12 @@ class SpotifyClient:
 
                     isActiveDeviceSonosLocalQueue = True
 
-                    # if the active device is a Sonos device, and it's playing something on the 
-                    # SPOTIFY_LOCAL_QUEUE, then we need to pause it's playback as BOTH it and the 
-                    # new device could play Spotify content at the same time.
-                    # we only need to pause if the FROM and TO devices are different.
+                    # are the FROM and TO devices different?
                     if (scDevice.Id != scActiveDevice.Id):
+
+                        # if the FROM and TO devices are different and it's playing something on 
+                        # the SPOTIFY_LOCAL_QUEUE, then we need to pause playback on the FROM device
+                        # as BOTH it and the TO (non-Sonos) device could be playing content at the same time.
                         try:
                             _logsi.LogVerbose("Spotify Local Queue is active on Sonos device %s; pausing playback on the device" % (scActiveDevice.Title))
                             sonosPlayer:SoCo = self.SpotifyConnectDirectory.GetSonosPlayer(scActiveDevice)
@@ -11311,7 +11312,12 @@ class SpotifyClient:
                         except Exception as ex:
                             # ignore exceptions, since this is a convenience call to pause the player.
                             pass
+                    else:
 
+                        # if FROM and TO devices are the same, then no need to re-activate since its
+                        # a Sonos device.
+                        _logsi.LogVerbose("Sonos device %s is already active; no need to re-activate" % (scDevice.Title))
+                        return scDevice
 
             # is the device already active? if so, then we are done.
             if (scDevice.IsActiveDevice) and (isActiveDeviceSonosLocalQueue == False):
@@ -14110,53 +14116,53 @@ class SpotifyClient:
                     _logsi.LogVerbose("Shuffle enabled; randomizing list of track uri's to play")
                     random.shuffle(arrUris)
 
-                    # clear the Sonos local queue.
-                    _logsi.LogVerbose("Issuing command to Sonos device \"%s\": CLEAR_QUEUE" % (scDevice.Name))
-                    sonosPlayer.clear_queue()
+                # clear the Sonos local queue.
+                _logsi.LogVerbose("Issuing command to Sonos device \"%s\": CLEAR_QUEUE" % (scDevice.Name))
+                sonosPlayer.clear_queue()
 
-                    # add all context items to the Sonos local queue.
-                    sharelink = ShareLinkPlugin(sonosPlayer)
-                    for idx in range(0, len(arrUris)):
+                # add all context items to the Sonos local queue.
+                sharelink = ShareLinkPlugin(sonosPlayer)
+                for idx in range(0, len(arrUris)):
 
-                        # add context to the Sonos local queue.
-                        uri = arrUris[idx].strip()
-                        _logsi.LogVerbose("Issuing command to Sonos device \"%s\": ADD_SHARE_LINK_TO_QUEUE (uri=%s)" % (scDevice.Name, uri))
-                        sharelink.add_share_link_to_queue(uri)
+                    # add context to the Sonos local queue.
+                    uri = arrUris[idx].strip()
+                    _logsi.LogVerbose("Issuing command to Sonos device \"%s\": ADD_SHARE_LINK_TO_QUEUE (uri=%s)" % (scDevice.Name, uri))
+                    sharelink.add_share_link_to_queue(uri)
 
-                        # if this is the first item added, then start play of the queue as
-                        # it may take awhile to load the rest of the items.
-                        if (idx == 0):
+                    # if this is the first item added, then start play of the queue as
+                    # it may take awhile to load the rest of the items.
+                    if (idx == 0):
 
-                            # start playing the Sonos local queue.
-                            _logsi.LogVerbose("Issuing command to Sonos device \"%s\": PLAY_FROM_QUEUE (index=%s)" % (scDevice.Name, offsetPosition))
-                            sonosPlayer.play_from_queue(index=offsetPosition)
+                        # start playing the Sonos local queue.
+                        _logsi.LogVerbose("Issuing command to Sonos device \"%s\": PLAY_FROM_QUEUE (index=%s)" % (scDevice.Name, offsetPosition))
+                        sonosPlayer.play_from_queue(index=offsetPosition)
                 
-                            # was a track seek position specified?
-                            if (positionMS > 0):
+                        # was a track seek position specified?
+                        if (positionMS > 0):
 
-                                # seek to the position in the track.
-                                sonosPosition:str = mediaPositionHMS_fromSeconds(positionMS / 1000)  # convert from milliseconds to Sonos H:MM:SS format
-                                _logsi.LogVerbose("Issuing command to Sonos device \"%s\": SEEK (position=%s)" % (scDevice.Name, sonosPosition))
-                                sonosPlayer.seek(position=sonosPosition)
+                            # seek to the position in the track.
+                            sonosPosition:str = mediaPositionHMS_fromSeconds(positionMS / 1000)  # convert from milliseconds to Sonos H:MM:SS format
+                            _logsi.LogVerbose("Issuing command to Sonos device \"%s\": SEEK (position=%s)" % (scDevice.Name, sonosPosition))
+                            sonosPlayer.seek(position=sonosPosition)
                 
-                                # give Sonos Controller time to process the change.
-                                if delay > 0:
-                                    _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE_SONOS % delay)
-                                    time.sleep(delay)
+                            # give Sonos Controller time to process the change.
+                            if delay > 0:
+                                _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE_SONOS % delay)
+                                time.sleep(delay)
 
-                    # set desired shuffle mode (if specified).
-                    if (shuffle is not None):
+                # set desired shuffle mode (if specified).
+                if (shuffle is not None):
 
-                        # give Sonos Controller time to process the change.
-                        if delay > 0:
-                            _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE_SONOS % delay)
-                            time.sleep(delay)
+                    # give Sonos Controller time to process the change.
+                    if delay > 0:
+                        _logsi.LogVerbose(TRACE_MSG_DELAY_DEVICE_SONOS % delay)
+                        time.sleep(delay)
 
-                        # set shuffle mode.
-                        # note that we already did this before loading the Sonos local queue.
-                        # we do it again, as the `add_share_link_to_queue` method seems to cause
-                        # the shuffle mode to change in some instances (a SoCo API bug maybe?).
-                        self.PlayerSetShuffleMode(shuffle, scDevice, delay)
+                    # set shuffle mode.
+                    # note that we already did this before loading the Sonos local queue.
+                    # we do it again, as the `add_share_link_to_queue` method seems to cause
+                    # the shuffle mode to change in some instances (a SoCo API bug maybe?).
+                    self.PlayerSetShuffleMode(shuffle, scDevice, delay)
 
                 # Sonos device processing complete; nothing left to do.
                 return
